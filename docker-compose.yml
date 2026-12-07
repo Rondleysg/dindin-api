@@ -1,0 +1,39 @@
+services:
+  mongo:
+    image: mongo:7
+    container_name: dindin-mongo
+    restart: unless-stopped
+    # 27018 no host: a 27017 costuma estar ocupada por outro Mongo local.
+    ports:
+      - '27018:27017'
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  api:
+    build:
+      context: .
+      target: runtime
+    container_name: dindin-api
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - '3334:3334'
+    environment:
+      NODE_ENV: production
+      PORT: 3334
+      LOG_LEVEL: info
+      MONGO_URI: mongodb://mongo:27017/dindin
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5174}
+    profiles:
+      - full
+
+volumes:
+  mongo-data:

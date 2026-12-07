@@ -1,0 +1,83 @@
+import express, { type Express, Router } from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
+import { randomUUID } from 'node:crypto';
+import { pinoHttp } from 'pino-http';
+
+import { env } from '@configurations/env/env';
+import { logger } from '@infrastructure/logger/logger';
+import { isDatabaseReady } from '@infrastructure/database/mongo-connection';
+import { type IController } from '@application/controllers/i-controller';
+import { HealthController, type IHealthDeps } from '@application/controllers/health-controller';
+import { errorMiddleware } from '@application/middlewares/error-middleware';
+import { notFoundMiddleware } from '@application/middlewares/not-found-middleware';
+import { sanitizeMiddleware } from '@application/middlewares/sanitize-middleware';
+import { globalRateLimit } from '@application/middlewares/rate-limit';
+
+export interface ICreateAppOptions {
+  readonly health?: IHealthDeps;
+}
+
+/**
+ * Composition root.
+ *
+ * Monta o app sem abrir porta e sem conectar banco, para que o Supertest
+ * exercite a aplicação inteira em memória. Toda feature nova entra aqui.
+ */
+export function createApp(options: ICreateAppOptions = {}): Express {
+  const app = express();
+
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  app.use(helmet());
+  app.use(
+    cors({
+      origin: env.CORS_ORIGINS,
+      credentials: true,
+      methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+    }),
+  );
+
+  // Limite de corpo: sem ele, um POST gigante é DoS trivial.
+  app.use(express.json({ limit: '100kb' }));
+  app.use(cookieParser());
+  app.use(sanitizeMiddleware);
+
+  app.use(
+    pinoHttp({
+      logger,
+      // Da resposta, só o status: os headers de segurança repetidos em toda
+      // linha não dizem nada e escondem o que importa.
+      serializers: { res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }) },
+      genReqId: (req, res) => {
+        const existing = req.headers['x-correlation-id'];
+        const id = typeof existing === 'string' && existing.length > 0 ? existing : randomUUID();
+        res.setHeader('x-correlation-id', id);
+        return id;
+      },
+      customLogLevel: (_req, res, err) => {
+        if (err ?? res.statusCode >= 500) return 'error';
+        if (res.statusCode >= 400) return 'warn';
+        return 'info';
+      },
+    }),
+  );
+
+  const controllers: readonly IController[] = [
+    new HealthController(options.health ?? { isDatabaseReady }),
+  ];
+
+  const apiRouter = Router();
+  apiRouter.use(globalRateLimit);
+  for (const controller of controllers) {
+    controller.initRoutes(apiRouter);
+  }
+  app.use('/api', apiRouter);
+
+  app.use(notFoundMiddleware);
+  app.use(errorMiddleware);
+
+  return app;
+}
