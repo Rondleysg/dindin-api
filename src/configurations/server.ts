@@ -13,7 +13,8 @@ import { HealthController, type IHealthDeps } from '@application/controllers/hea
 import { errorMiddleware } from '@application/middlewares/error-middleware';
 import { notFoundMiddleware } from '@application/middlewares/not-found-middleware';
 import { sanitizeMiddleware } from '@application/middlewares/sanitize-middleware';
-import { globalRateLimit } from '@application/middlewares/rate-limit';
+import { createGlobalRateLimit } from '@application/middlewares/rate-limit';
+import { createAuthModule } from '@configurations/factory/auth-factory';
 
 export interface ICreateAppOptions {
   readonly health?: IHealthDeps;
@@ -65,12 +66,15 @@ export function createApp(options: ICreateAppOptions = {}): Express {
     }),
   );
 
+  const auth = createAuthModule();
+
   const controllers: readonly IController[] = [
     new HealthController(options.health ?? { isDatabaseReady }),
+    auth.controller,
   ];
 
   const apiRouter = Router();
-  apiRouter.use(globalRateLimit);
+  apiRouter.use(createGlobalRateLimit());
   for (const controller of controllers) {
     controller.initRoutes(apiRouter);
   }

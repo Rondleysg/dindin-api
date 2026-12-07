@@ -1,6 +1,18 @@
 import { parseEnv } from './env-schema';
 
+const SECRET = 'x'.repeat(32);
+const minimal = { MONGO_URI: 'mongodb://x', JWT_ACCESS_SECRET: SECRET };
+
 describe('parseEnv', () => {
+  it('recusa um segredo de JWT curto', () => {
+    const result = parseEnv({ ...minimal, JWT_ACCESS_SECRET: 'curto' });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.issues.join('\n')).toContain('JWT_ACCESS_SECRET');
+    }
+  });
+
   it('recusa a falta de MONGO_URI, apontando o campo', () => {
     const result = parseEnv({});
 
@@ -11,13 +23,13 @@ describe('parseEnv', () => {
   });
 
   it('recusa valor fora do enum', () => {
-    const result = parseEnv({ MONGO_URI: 'mongodb://x', LOG_LEVEL: 'verbose' });
+    const result = parseEnv({ ...minimal, LOG_LEVEL: 'verbose' });
 
     expect(result.success).toBe(false);
   });
 
   it('aplica os padrões', () => {
-    const result = parseEnv({ MONGO_URI: 'mongodb://x' });
+    const result = parseEnv(minimal);
 
     expect(result).toEqual({
       success: true,
@@ -27,13 +39,16 @@ describe('parseEnv', () => {
         MONGO_URI: 'mongodb://x',
         CORS_ORIGINS: ['http://localhost:5174'],
         LOG_LEVEL: 'info',
+        JWT_ACCESS_SECRET: SECRET,
+        ACCESS_TOKEN_TTL_MINUTES: 15,
+        REFRESH_TOKEN_TTL_DAYS: 30,
       },
     });
   });
 
   it('separa as origens de CORS e descarta vazios', () => {
     const result = parseEnv({
-      MONGO_URI: 'mongodb://x',
+      ...minimal,
       CORS_ORIGINS: 'https://a.dev, https://b.dev,,',
     });
 
@@ -41,7 +56,7 @@ describe('parseEnv', () => {
   });
 
   it('devolve o env congelado', () => {
-    const result = parseEnv({ MONGO_URI: 'mongodb://x' });
+    const result = parseEnv(minimal);
 
     expect(result.success && Object.isFrozen(result.env)).toBe(true);
   });

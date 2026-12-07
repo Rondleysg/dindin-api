@@ -19,6 +19,12 @@ docker compose up -d mongo     # Mongo local na porta 27018
 npm run dev                    # http://localhost:3334
 ```
 
+Crie a conta (uma só; a senha é pedida sem eco):
+
+```bash
+npm run user:create -- --name "Seu Nome" --email voce@exemplo.com
+```
+
 ```bash
 curl http://localhost:3334/api/health          # liveness  -> 200
 curl http://localhost:3334/api/health/ready    # readiness -> 200 com o Mongo de pé, 503 sem ele
@@ -74,6 +80,23 @@ A numeração das etapas é única para este repositório e o [dindin-web](https
 | 5 — Pessoas e rateio                   | ⏳                                                                                                     |
 | 6 — Assinaturas, receitas e o mês      | ⏳                                                                                                     |
 | 7 — Endurecimento e uso diário         | ⏳                                                                                                     |
+
+### O que a etapa 1 entregou
+
+| Rota                     | O que faz                                                                            |
+| ------------------------ | ------------------------------------------------------------------------------------ |
+| `POST /api/auth/login`   | E-mail e senha → `{ user, accessToken, expiresInSeconds }` + cookie `dindin_refresh` |
+| `POST /api/auth/refresh` | Troca o refresh token do cookie por um par novo                                      |
+| `POST /api/auth/logout`  | Encerra a sessão do cookie e o apaga. Sempre 204                                     |
+| `GET /api/auth/me`       | O usuário do `Authorization: Bearer <accessToken>`                                   |
+
+**Por que o refresh token é opaco e o access token não.** O access token é verificado em toda requisição, sem ir ao banco, e vale 15 minutos. O refresh token é 256 bits aleatórios. O banco guarda só o SHA-256 dele, numa sessão que o Mongo apaga sozinho quando expira (índice TTL).
+
+**Rotação com detecção de roubo.** Cada refresh token vale uma vez: trocá-lo revoga a sessão numa operação atômica (`findOneAndUpdate`). Assim, dois refresh simultâneos com o mesmo token não ganham os dois. Se um token já trocado volta, alguém o copiou. Como não dá para saber qual lado é o legítimo, todas as sessões caem.
+
+**O cookie** é `HttpOnly`, `SameSite=Strict`, `Secure` em produção e restrito a `Path=/api/auth`. Nenhuma outra rota o recebe. Por causa do `SameSite=Strict`, o web e a API precisam estar no mesmo site, como `app.exemplo.com` e `api.exemplo.com`.
+
+**Login que não entrega quem existe.** E-mail desconhecido e senha errada têm a mesma resposta e o mesmo custo: sem usuário, o argon2 verifica um hash de mentira. São 10 tentativas erradas por IP a cada 15 minutos, e as certas não contam.
 
 ### O que a etapa 0 entregou
 
