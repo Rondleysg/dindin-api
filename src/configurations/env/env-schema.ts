@@ -1,34 +1,52 @@
 import { z } from 'zod';
 
+/** `VAR=` vazio no `.env` vale como ausente. */
+const optionalText = z.preprocess(
+  (value) => (value === '' ? undefined : value),
+  z.string().trim().min(1).optional(),
+);
+
 /**
  * O formato do ambiente, separado de `env.ts` para ser testável: aqui não há
  * efeito colateral, só a validação.
  */
-export const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  // Fora da 3333, que costuma estar ocupada por outros projetos locais.
-  PORT: z.coerce.number().int().positive().default(3334),
+export const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    // Fora da 3333, que costuma estar ocupada por outros projetos locais.
+    PORT: z.coerce.number().int().positive().default(3334),
 
-  MONGO_URI: z.string().min(1, 'MONGO_URI é obrigatória'),
+    MONGO_URI: z.string().min(1, 'MONGO_URI é obrigatória'),
 
-  /* Allowlist estrita de CORS — nunca `*` com credenciais. */
-  CORS_ORIGINS: z
-    .string()
-    .default('http://localhost:5174')
-    .transform((value) =>
-      value
-        .split(',')
-        .map((origin) => origin.trim())
-        .filter(Boolean),
-    ),
+    /* Allowlist estrita de CORS — nunca `*` com credenciais. */
+    CORS_ORIGINS: z
+      .string()
+      .default('http://localhost:5174')
+      .transform((value) =>
+        value
+          .split(',')
+          .map((origin) => origin.trim())
+          .filter(Boolean),
+      ),
 
-  /* Assina o access token (JWT HS256). O refresh token é opaco e não usa segredo. */
-  JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET precisa de ao menos 32 caracteres'),
-  ACCESS_TOKEN_TTL_MINUTES: z.coerce.number().int().positive().default(15),
-  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
+    /* Assina o access token (JWT HS256). O refresh token é opaco e não usa segredo. */
+    JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET precisa de ao menos 32 caracteres'),
+    ACCESS_TOKEN_TTL_MINUTES: z.coerce.number().int().positive().default(15),
+    REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
 
-  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
-});
+    LOG_LEVEL: z
+      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+      .default('info'),
+
+    /* Pluggy (Open Finance). Sem as duas credenciais, a API sobe só com o provedor falso. */
+    PLUGGY_CLIENT_ID: optionalText,
+    PLUGGY_CLIENT_SECRET: optionalText,
+    PLUGGY_BASE_URL: z.string().url().default('https://api.pluggy.ai'),
+  })
+  .refine((env) => Boolean(env.PLUGGY_CLIENT_ID) === Boolean(env.PLUGGY_CLIENT_SECRET), {
+    message: 'PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET vão juntas: preencha as duas ou nenhuma',
+    path: ['PLUGGY_CLIENT_SECRET'],
+  });
 
 export type IEnv = Readonly<z.infer<typeof envSchema>>;
 
