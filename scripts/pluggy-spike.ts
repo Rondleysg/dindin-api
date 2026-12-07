@@ -1,10 +1,14 @@
 /**
  * Spike da etapa 2: descobre como a Pluggy entrega os dados antes de modelá-los.
  *
- *   npm run pluggy:spike                    cria um item no sandbox (user-ok / password-ok)
- *   npm run pluggy:spike -- --item <itemId> usa um item que já existe
+ *   npm run pluggy:spike                     cria um item no Pluggy Bank (user-ok / password-ok)
+ *   npm run pluggy:spike -- --open-finance   cria um item no Sandbox Open Finance (#600)
+ *   npm run pluggy:spike -- --item <itemId>  usa um item que já existe
  *
- * Item de sandbox: os dados vão para `test/fixtures/pluggy/sandbox/`, viram
+ * O Sandbox Open Finance pede consentimento: o script mostra o link, você
+ * aprova no navegador e ele segue sozinho.
+ *
+ * Item de sandbox: os dados vão para `test/fixtures/pluggy/<conector>/`, viram
  * fixtures dos testes e são commitados.
  * Item real: os dados vão para `.spike/<itemId>/`, que o git ignora. Nada de
  * banco real entra no repositório.
@@ -22,6 +26,7 @@ interface IItem {
   status: string;
   executionStatus: string;
   consentExpiresAt?: string | null;
+  parameter?: { name?: string; type?: string; data?: string } | null;
   connector?: { id: number; name: string; isSandbox?: boolean; isOpenFinance?: boolean };
 }
 
@@ -78,9 +83,12 @@ interface IPage<T> {
   next?: string | null;
 }
 
-const FINAL_STATUSES = new Set(['UPDATED', 'OUTDATED', 'LOGIN_ERROR', 'WAITING_USER_INPUT']);
+const FINAL_STATUSES = new Set(['UPDATED', 'OUTDATED', 'LOGIN_ERROR']);
 const POLL_INTERVAL_MS = 3_000;
-const POLL_TIMEOUT_MS = 6 * 60_000;
+const POLL_TIMEOUT_MS = 10 * 60_000;
+
+/** Conector de Open Finance do sandbox e o CPF de teste "normal" que ele aceita. */
+const OPEN_FINANCE_SANDBOX = { connectorId: 600, cpf: '76109277673' };
 
 function requireCredentials(): { clientId: string; clientSecret: string } {
   if (!env.PLUGGY_CLIENT_ID || !env.PLUGGY_CLIENT_SECRET) {
@@ -101,9 +109,9 @@ async function call<T>(path: string, init: RequestInit & { apiKey?: string } = {
   });
   if (!response.ok) {
     // Só o status e o código de erro: o corpo pode repetir dados do pedido.
-    const body = (await response.json().catch(() => ({}))) as { code?: string };
+    const body = (await response.json().catch(() => ({}))) as { codeDescription?: string };
     throw new Error(
-      `${rest.method ?? 'GET'} ${path.split('?')[0]} → ${response.status} ${body.code ?? ''}`,
+      `${rest.method ?? 'GET'} ${path.split('?')[0]} → ${response.status} ${body.codeDescription ?? ''}`,
     );
   }
   return (await response.json()) as T;
@@ -117,36 +125,37 @@ async function authenticate(): Promise<string> {
   return apiKey;
 }
 
-async function findSandboxConnector(apiKey: string): Promise<IConnector> {
+async function findPluggyBank(apiKey: string): Promise<IConnector> {
   const { results } = await call<IPage<IConnector>>('/connectors?sandbox=true', { apiKey });
-  const sandbox = results.filter((connector) => connector.isSandbox);
-  // Preferência: o banco de sandbox com Open Finance; senão, o Pluggy Bank clássico.
-  const chosen =
-    sandbox.find((c) => c.isOpenFinance && c.type === 'PERSONAL_BANK') ??
-    sandbox.find((c) => /pluggy bank/i.test(c.name)) ??
-    sandbox[0];
-  if (!chosen) throw new Error('Nenhum conector de sandbox disponível para esta aplicação');
+  const chosen = results.find((c) => c.isSandbox && c.name === 'Pluggy Bank');
+  if (!chosen) throw new Error('Conector Pluggy Bank indisponível para esta aplicação');
   return chosen;
 }
 
-async function createSandboxItem(apiKey: string, connector: IConnector): Promise<string> {
+async function createItem(
+  apiKey: string,
+  connectorId: number,
+  parameters: Record<string, string>,
+): Promise<string> {
   const item = await call<IItem>('/items', {
     method: 'POST',
     apiKey,
-    body: JSON.stringify({
-      connectorId: connector.id,
-      parameters: { user: 'user-ok', password: 'password-ok' },
-    }),
+    body: JSON.stringify({ connectorId, parameters }),
   });
   return item.id;
 }
 
 async function waitForItem(apiKey: string, itemId: string): Promise<IItem> {
   const deadline = Date.now() + POLL_TIMEOUT_MS;
+  let shownConsentLink = false;
   for (;;) {
     const item = await call<IItem>(`/items/${itemId}`, { apiKey });
     if (FINAL_STATUSES.has(item.status)) return item;
-    if (Date.now() > deadline) throw new Error(`Item ainda em ${item.status} depois de 6 min`);
+    if (Date.now() > deadline) throw new Error(`Item ainda em ${item.status} depois de 10 min`);
+    if (item.status === 'WAITING_USER_INPUT' && item.parameter?.data && !shownConsentLink) {
+      process.stdout.write(`\nAprove o consentimento no navegador:\n${item.parameter.data}\n\n`);
+      shownConsentLink = true;
+    }
     process.stdout.write(`  … ${item.status} / ${item.executionStatus}\n`);
     await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
   }
@@ -293,16 +302,21 @@ async function writeJson(directory: string, file: string, data: unknown): Promis
 }
 
 async function main(): Promise<void> {
-  const { values } = parseArgs({ options: { item: { type: 'string' } } });
+  const { values } = parseArgs({
+    options: { item: { type: 'string' }, 'open-finance': { type: 'boolean' } },
+  });
   const apiKey = await authenticate();
 
   let itemId = values.item;
-  if (!itemId) {
-    const connector = await findSandboxConnector(apiKey);
-    process.stdout.write(`Conector de sandbox: ${connector.name} (#${connector.id})\n`);
-    itemId = await createSandboxItem(apiKey, connector);
-    process.stdout.write(`Item criado: ${itemId} (reuse com --item ${itemId})\n`);
+  if (!itemId && values['open-finance']) {
+    itemId = await createItem(apiKey, OPEN_FINANCE_SANDBOX.connectorId, {
+      cpf: OPEN_FINANCE_SANDBOX.cpf,
+    });
+  } else if (!itemId) {
+    const connector = await findPluggyBank(apiKey);
+    itemId = await createItem(apiKey, connector.id, { user: 'user-ok', password: 'password-ok' });
   }
+  process.stdout.write(`Item: ${itemId} (reuse com --item ${itemId})\n`);
 
   const item = await waitForItem(apiKey, itemId);
   const isSandbox = item.connector?.isSandbox === true;

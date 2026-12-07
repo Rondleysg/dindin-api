@@ -1,0 +1,101 @@
+{
+  "generatedAt": "2026-12-07T16:29:37.554Z",
+  "item": {
+    "status": "UPDATED",
+    "executionStatus": "SUCCESS",
+    "connector": "Pluggy Bank",
+    "isSandbox": true,
+    "isOpenFinance": false,
+    "hasConsentExpiresAt": false
+  },
+  "accounts": [
+    {
+      "type": "BANK",
+      "subtype": "CHECKING_ACCOUNT",
+      "transactions": {
+        "total": 61,
+        "byType": {
+          "DEBIT": 49,
+          "CREDIT": 12
+        },
+        "byStatus": {
+          "POSTED": 61
+        },
+        "byOperationType": {
+          "(ausente)": 61
+        },
+        "withPaymentData": 1,
+        "withPaymentMethod": {
+          "BOLETO": 1
+        },
+        "datedInTheFuture": 0,
+        "creditCard": {
+          "withMetadata": 0,
+          "withPurchaseDate": 0,
+          "withBillId": 0,
+          "withTotalAmount": 0,
+          "withBillForecastDate": 0,
+          "byPaymentType": {},
+          "installments": {
+            "total": 0,
+            "byInstallmentNumber": {},
+            "dateEqualsPurchaseDate": 0,
+            "dateDiffersFromPurchaseDate": 0,
+            "inTheFuture": 0
+          }
+        }
+      }
+    },
+    {
+      "type": "CREDIT",
+      "subtype": "CREDIT_CARD",
+      "creditDataFields": {
+        "balanceCloseDate": true,
+        "balanceDueDate": true,
+        "creditLimit": true,
+        "availableCreditLimit": true,
+        "minimumPayment": true
+      },
+      "transactions": {
+        "total": 36,
+        "byType": {
+          "CREDIT": 36
+        },
+        "byStatus": {
+          "POSTED": 36
+        },
+        "byOperationType": {
+          "(ausente)": 36
+        },
+        "withPaymentData": 0,
+        "withPaymentMethod": {},
+        "datedInTheFuture": 0,
+        "creditCard": {
+          "withMetadata": 1,
+          "withPurchaseDate": 0,
+          "withBillId": 1,
+          "withTotalAmount": 1,
+          "withBillForecastDate": 1,
+          "byPaymentType": {
+            "INSTALLMENT": 1
+          },
+          "installments": {
+            "total": 1,
+            "byInstallmentNumber": {
+              "2": 1
+            },
+            "dateEqualsPurchaseDate": 0,
+            "dateDiffersFromPurchaseDate": 0,
+            "inTheFuture": 0
+          }
+        }
+      },
+      "bills": {
+        "total": 2,
+        "withClosingDate": 2,
+        "withPayments": 0,
+        "withFinanceCharges": 2
+      }
+    }
+  ]
+}
