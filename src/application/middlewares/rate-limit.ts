@@ -1,10 +1,35 @@
-import { rateLimit } from 'express-rate-limit';
+import { rateLimit, type RateLimitRequestHandler } from 'express-rate-limit';
 
-/** Teto geral por IP. Rotas sensíveis (login) ganham o próprio limite, mais apertado. */
-export const globalRateLimit = rateLimit({
-  windowMs: 60_000,
-  limit: 300,
-  standardHeaders: 'draft-8',
-  legacyHeaders: false,
-  message: { code: 'RATE_LIMITED', message: 'Muitas requisições. Aguarde um minuto.' },
-});
+/**
+ * Fábricas, não instâncias: cada app montado tem o próprio contador. Sem isso,
+ * os testes de um arquivo dividiriam a mesma janela e um esgotaria o outro.
+ */
+
+/** Teto geral por IP. */
+export function createGlobalRateLimit(): RateLimitRequestHandler {
+  return rateLimit({
+    windowMs: 60_000,
+    limit: 300,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { code: 'RATE_LIMITED', message: 'Muitas requisições. Aguarde um minuto.' },
+  });
+}
+
+/**
+ * Login: 10 tentativas erradas por IP a cada 15 minutos. As certas não contam,
+ * para que o dono não se tranque do lado de fora.
+ */
+export function createLoginRateLimit(): RateLimitRequestHandler {
+  return rateLimit({
+    windowMs: 15 * 60_000,
+    limit: 10,
+    skipSuccessfulRequests: true,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: {
+      code: 'RATE_LIMITED',
+      message: 'Muitas tentativas de entrar. Aguarde alguns minutos.',
+    },
+  });
+}
