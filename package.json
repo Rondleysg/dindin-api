@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Dindin — API de finanças pessoais com Open Finance",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "engines": {
     "node": ">=22"
   },

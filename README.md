@@ -86,3 +86,7 @@ A numeração das etapas é única para este repositório e o [dindin-web](https
 | `x-correlation-id` em toda resposta e em todo erro                   | `configurations/server.ts`                                             |
 | Liveness × readiness                                                 | `application/controllers/health-controller.ts`                         |
 | `redact` cobrindo os dados da Pluggy antes de a Pluggy existir       | `infrastructure/logger/redact-paths.ts`, com teste                     |
+
+## Licença
+
+[MIT](LICENSE)
