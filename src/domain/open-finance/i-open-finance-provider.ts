@@ -89,6 +89,32 @@ export interface IProviderTransaction {
   readonly billId: string | null;
 }
 
+export interface IProviderBillCharge {
+  /** `IOF`, `LATE_PAYMENT_FEE`, `LATE_PAYMENT_INTEREST`… */
+  readonly type: string;
+  /** Em reais. */
+  readonly amount: number;
+}
+
+/**
+ * Uma fatura fechada, como o banco a reporta. Os pagamentos que a Pluggy
+ * manda junto não entram: no banco real, eles às vezes são os de uma fatura
+ * anterior. Se a fatura foi paga, quem diz é o cartão (ver `card`).
+ */
+export interface IProviderBill {
+  readonly id: string;
+  readonly accountId: string;
+  /** Data civil (`YYYY-MM-DD`). */
+  readonly dueDate: string;
+  /** Data civil (`YYYY-MM-DD`) do fechamento. */
+  readonly closeDate: string | null;
+  /** Em reais, positivo = devido. */
+  readonly totalAmount: number;
+  readonly minimumPaymentAmount: number | null;
+  readonly currencyCode: string;
+  readonly financeCharges: readonly IProviderBillCharge[];
+}
+
 /**
  * `createdAtFrom` traz o que a Pluggy registrou desde então, mesmo com data
  * antiga. `dateFrom` traz o que tem data a partir do dia, para conferir
@@ -105,4 +131,6 @@ export interface IOpenFinanceProvider {
     accountId: string,
     query: ITransactionQuery,
   ): Promise<readonly IProviderTransaction[]>;
+  /** As faturas fechadas de um cartão. */
+  listBills(accountId: string): Promise<readonly IProviderBill[]>;
 }

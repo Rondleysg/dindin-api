@@ -34,3 +34,27 @@ export function addDays(civilDate: string, days: number): string {
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 }
+
+/** O mês civil (`YYYY-MM`) de uma data civil. */
+export function monthOf(civilDate: string): string {
+  return civilDate.slice(0, 7);
+}
+
+/** Soma meses a um mês civil (`YYYY-MM`). */
+export function addMonthsToMonth(month: string, months: number): string {
+  const [year, monthNumber] = month.split('-').map(Number) as [number, number];
+  const index = year * 12 + (monthNumber - 1) + months;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+}
+
+/**
+ * Soma meses a uma data civil, mantendo o dia. Sem esse dia no mês de
+ * destino, fica o último: 31/01 + 1 mês = 28/02 (ou 29).
+ */
+export function addMonths(civilDate: string, months: number): string {
+  const month = addMonthsToMonth(monthOf(civilDate), months);
+  const day = Number(civilDate.slice(8, 10));
+  const [year, monthNumber] = month.split('-').map(Number) as [number, number];
+  const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  return `${month}-${String(Math.min(day, lastDay)).padStart(2, '0')}`;
+}

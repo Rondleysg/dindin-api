@@ -73,16 +73,36 @@ Aliases: `@domain/*`, `@application/*`, `@infrastructure/*`, `@configurations/*`
 
 A numeração das etapas é única para este repositório e o [dindin-web](https://github.com/Rondleysg/dindin-web).
 
-| Etapa                                  | Entrega                                                                                                |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| 0 — Fundação                           | ✅ Toolchain, env validado por Zod, hierarquia de erros, logger com `redact`, health/ready, Docker, CI |
-| 1 — Login de um usuário só             | ✅ Login, refresh rotativo em cookie, logout, rota protegida, rate limit                               |
-| 2 — Conexões, contas e extrato         | ✅ Spike da Pluggy, adaptador e provedor falso, sync incremental, extrato unificado                    |
-| 3 — Classificação, categorias e regras | ✅ Anotação editável, detecção de fatura e transferência, regras, categorias, contas manuais           |
-| 4 — Cartões e faturas                  | ⏳                                                                                                     |
-| 5 — Pessoas e rateio                   | ⏳                                                                                                     |
-| 6 — Assinaturas, receitas e o mês      | ⏳                                                                                                     |
-| 7 — Endurecimento e uso diário         | ⏳                                                                                                     |
+| Etapa                                  | Entrega                                                                                                 |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 0 — Fundação                           | ✅ Toolchain, env validado por Zod, hierarquia de erros, logger com `redact`, health/ready, Docker, CI  |
+| 1 — Login de um usuário só             | ✅ Login, refresh rotativo em cookie, logout, rota protegida, rate limit                                |
+| 2 — Conexões, contas e extrato         | ✅ Spike da Pluggy, adaptador e provedor falso, sync incremental, extrato unificado                     |
+| 3 — Classificação, categorias e regras | ✅ Anotação editável, detecção de fatura e transferência, regras, categorias, contas manuais            |
+| 4 — Cartões e faturas                  | ✅ Faturas fechadas lidas do banco, aberta e futuras derivadas, compras parceladas, parcelas projetadas |
+| 5 — Pessoas e rateio                   | ⏳                                                                                                      |
+| 6 — Assinaturas, receitas e o mês      | ⏳                                                                                                      |
+| 7 — Endurecimento e uso diário         | ⏳                                                                                                      |
+
+### O que a etapa 4 entregou
+
+| Rota                                | O que faz                                                                                                                                                         |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/cards`                    | Os cartões (contas `CREDIT`), com limite, usado e disponível como o banco reporta, a fatura aberta e a última fechada                                             |
+| `GET /api/cards/:id/bills`          | As faturas do cartão, da mais nova para a mais velha: as futuras com parcelas, a aberta e as fechadas                                                             |
+| `GET /api/cards/:id/bills/:AAAA-MM` | Uma fatura pela competência (o mês do vencimento): o resumo, os itens (lançamentos e parcelas projetadas), as compras parceladas desses itens e os meses vizinhos |
+
+**O sistema não calcula a fatura fechada: ele a lê.** O sync lê `/bills` de cada cartão e grava total, mínimo, encargos (juros, multa, IOF), fechamento e vencimento. O resto é derivado a cada leitura, sem nada gravado:
+
+- **Em que fatura cai cada lançamento.** O `billId` do banco, quando há. Sem ele (pendente, parcela futura), a primeira fatura derivada que fecha no dia ou depois. As derivadas seguem a última do banco, mês a mês.
+- **A aberta e as futuras.** O total delas é a soma dos itens (compras menos estornos, mais as parcelas projetadas), sem os pagamentos de fatura.
+- **Se a fechada foi paga.** Pelos pagamentos de fatura no cartão entre o fechamento dela e o da seguinte: `PAID`, `PARTIAL`, `UNPAID` ou `OVERDUE`. Os `payments` que a Pluggy manda com a fatura não servem: num banco real, eles são os de uma fatura de dois meses antes. É só leitura: um pagamento a mais ou parcial não é erro, é o que o banco registrou.
+
+**A compra parcelada** (`groupInstallments`) junta as parcelas pela data da compra, que vem com a hora e é igual em toda parcela, pelo número de parcelas, pelo sentido e pelo valor da parcela, a menos de centavos de arredondamento. A descrição não entra: o mesmo banco escreve uma na parcela lançada e outra na futura. Duas compras iguais no mesmo dia viram duas. A chave da compra é estável entre syncs: é nela que o rateio da etapa 5 vai morar.
+
+**A parcela projetada** (`projectInstallments`) é a que o banco ainda não mostrou, depois da última vista, uma por fatura, com o valor dela. Nos dados reais, parte dos bancos já lança as parcelas futuras (e aí não há nada a projetar) e parte lança uma por mês. A decisão é por compra, sem configurar o cartão. Quando a parcela real chega, a projetada some: nunca as duas. As anteriores à primeira vista não são projetadas, e compra com estorno parcelado do mesmo valor não projeta nada.
+
+**Nos dados reais**, nenhum número de parcela se repetiu nem apareceu como real e projetado ao mesmo tempo, e cada leitura de fatura leva poucos milissegundos.
 
 ### O que a etapa 3 entregou
 

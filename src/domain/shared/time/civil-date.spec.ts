@@ -1,4 +1,11 @@
-import { addDays, isCivilDate, toCivilDate } from './civil-date';
+import {
+  addDays,
+  addMonths,
+  addMonthsToMonth,
+  isCivilDate,
+  monthOf,
+  toCivilDate,
+} from './civil-date';
 
 describe('toCivilDate', () => {
   it('23h30 em Brasília continua no mesmo dia, mesmo já sendo o dia seguinte em UTC', () => {
@@ -28,5 +35,29 @@ describe('addDays', () => {
   it('atravessa meses e anos', () => {
     expect(addDays('2026-12-30', 3)).toBe('2027-01-02');
     expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
+  });
+});
+
+describe('meses', () => {
+  it('monthOf fica com o ano e o mês', () => {
+    expect(monthOf('2026-12-07')).toBe('2026-12');
+  });
+
+  it.each([
+    ['2026-12', 1, '2027-01'],
+    ['2026-01', -1, '2025-12'],
+    ['2026-11', 14, '2028-01'],
+    ['2026-05', 0, '2026-05'],
+  ])('addMonthsToMonth(%s, %i) = %s', (month, months, expected) => {
+    expect(addMonthsToMonth(month, months)).toBe(expected);
+  });
+
+  it.each([
+    ['2026-11-27', 1, '2026-12-27'],
+    ['2026-01-31', 1, '2026-02-28'],
+    ['2028-01-31', 1, '2028-02-29'],
+    ['2026-12-10', -2, '2026-10-10'],
+  ])('addMonths(%s, %i) = %s', (date, months, expected) => {
+    expect(addMonths(date, months)).toBe(expected);
   });
 });

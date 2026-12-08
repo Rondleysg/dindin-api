@@ -256,6 +256,15 @@ export class MovementRepository implements IMovementRepository {
     return records.map(toMovement);
   }
 
+  async listActiveByAccount(accountId: string): Promise<readonly IMovement[]> {
+    if (!isValidObjectId(accountId)) return [];
+    const records = await MovementModel.find({
+      accountId: new Types.ObjectId(accountId),
+      deletedAt: null,
+    }).lean<IMovementRecord[]>();
+    return records.map(toMovement);
+  }
+
   async saveAnnotations(updates: readonly IAnnotationUpdate[]): Promise<void> {
     for (const batch of chunks(updates)) {
       const operations: AnyBulkWriteOperation[] = batch.map(({ id, annotation }) => ({

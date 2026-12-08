@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   type IOpenFinanceProvider,
   type IProviderAccount,
+  type IProviderBill,
   type IProviderItem,
   type IProviderTransaction,
   type ITransactionQuery,
@@ -13,8 +14,10 @@ import {
 import { logger } from '@infrastructure/logger/logger';
 import {
   accountsPageSchema,
+  billsPageSchema,
   parseItem,
   toProviderAccount,
+  toProviderBill,
   toProviderTransaction,
   transactionsPageSchema,
 } from './pluggy-schemas';
@@ -94,6 +97,17 @@ export class PluggyProvider implements IOpenFinanceProvider {
         : null;
     }
     return all;
+  }
+
+  async listBills(accountId: string): Promise<readonly IProviderBill[]> {
+    const all: IProviderBill[] = [];
+    for (let page = 1; ; page += 1) {
+      const params = new URLSearchParams({ accountId, page: String(page) });
+      const response = await this.request(`/bills?${params.toString()}`);
+      const parsed = this.parse('bills', () => billsPageSchema.parse(response));
+      all.push(...parsed.results.map((bill) => toProviderBill(accountId, bill)));
+      if (!parsed.totalPages || page >= parsed.totalPages) return all;
+    }
   }
 
   private parse<T>(what: string, parse: () => T): T {
