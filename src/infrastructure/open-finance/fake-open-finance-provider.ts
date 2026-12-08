@@ -69,7 +69,11 @@ export class FakeOpenFinanceProvider implements IOpenFinanceProvider {
   getItem(itemId: string): Promise<IProviderItem> {
     const item = this.items.get(itemId);
     if (!item)
-      return Promise.reject(new ProviderItemNotFoundError('Item não encontrado na Pluggy'));
+      return Promise.reject(
+        new ProviderItemNotFoundError(
+          'A Pluggy não encontrou esse código. Confira se copiou o código certo',
+        ),
+      );
     return Promise.resolve(item);
   }
 

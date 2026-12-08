@@ -26,7 +26,8 @@ import {
 const API_KEY_TTL_MS = 2 * 60 * 60_000;
 const API_KEY_RENEW_MARGIN_MS = 10 * 60_000;
 const REQUEST_TIMEOUT_MS = 30_000;
-const ITEM_NOT_FOUND_MESSAGE = 'Item não encontrado na Pluggy';
+const ITEM_NOT_FOUND_MESSAGE =
+  'A Pluggy não encontrou esse código. Confira se copiou o código certo';
 
 export interface IPluggyProviderOptions {
   readonly clientId: string;

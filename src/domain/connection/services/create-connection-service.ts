@@ -5,7 +5,7 @@ import { type IConnectionRepository } from '@domain/connection/repository/i-conn
 import { type ListConnectionsService } from './list-connections-service';
 import { type SyncConnectionService } from './sync-connection-service';
 
-export const CONNECTION_EXISTS_MESSAGE = 'Este item já está conectado';
+export const CONNECTION_EXISTS_MESSAGE = 'Este banco já está conectado';
 
 export interface ICreateConnectionDeps {
   readonly provider: IOpenFinanceProvider;
