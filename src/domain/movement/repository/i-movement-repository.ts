@@ -5,6 +5,7 @@ import {
   type IMovementStatus,
 } from '@domain/movement/entity/movement';
 import { type IAnnotation, type IClassification } from '@domain/classification/entity/annotation';
+import { type IShare } from '@domain/person/entity/share';
 
 export interface IUpsertResult {
   readonly created: number;
@@ -32,6 +33,7 @@ export interface IMovementFilter {
 export interface IManualPatch {
   readonly classification?: IClassification | null;
   readonly category?: { readonly categoryId: string | null } | null;
+  readonly person?: { readonly personId: string | null } | null;
 }
 
 export interface INewManualMovement {
@@ -86,6 +88,12 @@ export interface IMovementRepository {
   listActiveByAccount(accountId: string): Promise<readonly IMovement[]>;
   saveAnnotations(updates: readonly IAnnotationUpdate[]): Promise<void>;
   setManual(ids: readonly string[], patch: IManualPatch): Promise<void>;
+  /** Grava (ou, com `null`, tira) o rateio de um movimento solto. */
+  setSplit(id: string, shares: readonly IShare[] | null): Promise<void>;
+  /** Os movimentos não apagados com rateio próprio. */
+  listWithSplit(): Promise<readonly IMovement[]>;
+  /** Os recebimentos de pessoa não apagados: classificados `PERSON_REPAYMENT` e com pessoa. */
+  listRepayments(): Promise<readonly IMovement[]>;
   createManual(movement: INewManualMovement, now: Date): Promise<IMovement>;
   softDelete(id: string, now: Date): Promise<void>;
 }

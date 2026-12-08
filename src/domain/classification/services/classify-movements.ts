@@ -20,6 +20,8 @@ export interface IClassifiable {
   readonly manualClassification: IClassification | null;
   /** Categoria que eu dei à mão (`categoryId: null` = "sem categoria"), ou `null`. */
   readonly manualCategory: { readonly categoryId: string | null } | null;
+  /** A pessoa que eu disse que pagou (num recebimento), ou `null`. */
+  readonly manualPerson: { readonly personId: string | null } | null;
 }
 
 /**
@@ -123,7 +125,7 @@ function pair(
 function firstRule(
   rules: readonly IRule[],
   movement: IClassifiable,
-  wants: 'classification' | 'categoryId',
+  wants: 'classification' | 'categoryId' | 'personId',
 ): IRule | null {
   return rules.find((rule) => rule[wants] !== null && ruleMatches(rule, movement)) ?? null;
 }
@@ -141,7 +143,9 @@ function firstRule(
  * 5. a detecção por pista fraca (descrição);
  * 6. o padrão: saída é gasto, entrada espera classificação.
  *
- * A categoria vem da correção manual ou da regra mais nova com categoria.
+ * A categoria vem da correção manual ou da regra mais nova com categoria. A
+ * pessoa só existe num recebimento (`PERSON_REPAYMENT`): a que eu disse, ou a
+ * da regra mais nova que aponta uma pessoa.
  * Os pares exigem os dois lados no conjunto: quem chama passa todos os
  * movimentos não apagados.
  */
@@ -254,9 +258,27 @@ export function classifyMovements(
       };
     }
 
-    const usedRule = classificationRule ?? categoryRule;
+    let personId: string | null = null;
+    let personSource: IAnnotation['personSource'] = null;
+    let personRule: IRule | null = null;
+    if (classification.classification === 'PERSON_REPAYMENT') {
+      if (movement.manualPerson) {
+        personId = movement.manualPerson.personId;
+        personSource = 'MANUAL';
+      } else {
+        personRule = classificationRule?.personId
+          ? classificationRule
+          : firstRule(rules, movement, 'personId');
+        personId = personRule?.personId ?? null;
+        personSource = personRule ? 'RULE' : null;
+      }
+    }
+
+    const usedRule = classificationRule ?? categoryRule ?? personRule;
     result.set(movement.id, {
       ...classification,
+      personId,
+      personSource,
       categoryId: movement.manualCategory
         ? movement.manualCategory.categoryId
         : (categoryRule?.categoryId ?? null),

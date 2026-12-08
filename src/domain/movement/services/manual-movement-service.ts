@@ -9,6 +9,7 @@ import {
   toMovementView,
 } from '@domain/movement/entity/movement';
 import { type IMovementRepository } from '@domain/movement/repository/i-movement-repository';
+import { type IPersonRepository } from '@domain/person/repository/i-person-repository';
 
 export interface INewManualMovementInput {
   readonly accountId: string;
@@ -17,12 +18,15 @@ export interface INewManualMovementInput {
   readonly description: string;
   readonly classification?: IClassification;
   readonly categoryId?: string;
+  /** Recebimento em dinheiro: de quem. Marca o lançamento como `PERSON_REPAYMENT`. */
+  readonly personId?: string;
 }
 
 export interface IManualMovementDeps {
   readonly movementRepository: IMovementRepository;
   readonly accountRepository: IAccountRepository;
   readonly categoryRepository: ICategoryRepository;
+  readonly personRepository: IPersonRepository;
   readonly reclassifyService: ReclassifyService;
 }
 
@@ -49,6 +53,13 @@ export class ManualMovementService {
       const category = await categoryRepository.findById(input.categoryId);
       if (!category || category.archivedAt) throw invalid('categoryId', 'Categoria não encontrada');
     }
+    if (input.personId) {
+      if (input.classification && input.classification !== 'PERSON_REPAYMENT') {
+        throw invalid('personId', 'Pessoa só em recebimento de pessoa');
+      }
+      const person = await this.deps.personRepository.findById(input.personId);
+      if (!person || person.archivedAt) throw invalid('personId', 'Pessoa não encontrada');
+    }
 
     const created = await movementRepository.createManual(
       {
@@ -57,8 +68,10 @@ export class ManualMovementService {
         amountCents: input.amountCents,
         description: input.description,
         manual: {
-          classification: input.classification ?? null,
+          classification: input.personId ? 'PERSON_REPAYMENT' : (input.classification ?? null),
           category: input.categoryId ? { categoryId: input.categoryId } : null,
+          person: input.personId ? { personId: input.personId } : null,
+          split: null,
         },
       },
       now,

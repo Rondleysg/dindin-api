@@ -80,9 +80,38 @@ A numeração das etapas é única para este repositório e o [dindin-web](https
 | 2 — Conexões, contas e extrato         | ✅ Spike da Pluggy, adaptador e provedor falso, sync incremental, extrato unificado                     |
 | 3 — Classificação, categorias e regras | ✅ Anotação editável, detecção de fatura e transferência, regras, categorias, contas manuais            |
 | 4 — Cartões e faturas                  | ✅ Faturas fechadas lidas do banco, aberta e futuras derivadas, compras parceladas, parcelas projetadas |
-| 5 — Pessoas e rateio                   | ⏳                                                                                                      |
+| 5 — Pessoas e rateio                   | ✅ Pessoas, rateio do movimento e da compra parcelada, agenda por parcela, recebimentos, data de início |
 | 6 — Assinaturas, receitas e o mês      | ⏳                                                                                                      |
 | 7 — Endurecimento e uso diário         | ⏳                                                                                                      |
+
+### O que a etapa 5 entregou
+
+| Rota                              | O que faz                                                                                            |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `GET /api/people`                 | As pessoas, com o saldo de cada uma                                                                  |
+| `POST /api/people`                | Cria uma pessoa (`name`, `openingBalanceCents` opcional)                                             |
+| `GET /api/people/:id`             | A pessoa, o saldo, a agenda (a parte dela em cada parcela, com o vencimento) e os recebimentos       |
+| `PATCH /api/people/:id`           | Renomeia, muda o saldo inicial, arquiva (só com saldo zero) ou desarquiva                            |
+| `PUT /api/movements/:id/split`    | O rateio de um gasto: `shares: [{ personId, amountCents }]`, com `personId: null` para a minha parte |
+| `DELETE /api/movements/:id/split` | Tira o rateio                                                                                        |
+| `GET` e `PATCH /api/settings`     | A data de início do saldo das pessoas (`startDate`, ou `null` para contar tudo)                      |
+
+**O rateio é uma anotação, e é editável.** A fatura vem do banco; o rateio só mexe no saldo das pessoas, que não é guardado: sai, a cada leitura, do saldo inicial, dos rateios e dos recebimentos. Mudar um rateio muda o saldo na hora e não toca na fatura.
+
+- **Σ das partes = valor**, quando o rateio é salvo. Num movimento solto, o valor dele. Numa parcela de cartão, o rateio vai para a **compra inteira** (a chave da etapa 4) e soma o total estimado dela; vale para todas as parcelas, inclusive as projetadas.
+- **Só gasto ou estorno se rateia.** O estorno rateado devolve a parte da pessoa. Se o movimento depois for reclassificado (ignorado, transferência), o rateio fica guardado mas para de contar.
+- **A agenda** (`buildShareSchedule`) divide cada parcela na proporção do rateio, pelo maior resto (`allocateByLargestRemainder`). A parte da pessoa vence com a parcela: na conta, na data do movimento; no cartão, no vencimento da fatura em que a parcela cai. Os valores salvos são pesos: se o banco corrigir o valor de uma parcela, a proporção se mantém.
+
+**O recebimento** é um movimento classificado `PERSON_REPAYMENT`, com a pessoa:
+
+- escolher a pessoa num Pix recebido (`PATCH /movements/:id/annotation` com `personId`) já o marca como recebimento;
+- "sempre que" com pessoa cria a regra **contraparte → pessoa**, que pega os próximos na importação;
+- em dinheiro, é um lançamento manual numa conta manual com `personId`;
+- recebimento sem pessoa vai para "a revisar".
+
+**O saldo** (`buildLedger`) separa o que venceu (saldo inicial + partes vencidas até hoje), o que vai vencer, o que foi pago, o que está vencido e não pago, e o total que falta. Pagar a mais vira crédito: saldo negativo. Uma saída classificada como recebimento (eu devolvendo a quem pagou a mais) entra negativa.
+
+**A data de início** corta o saldo: só contam a parte que vence nela ou depois e o recebimento com data nela ou depois. O que vem antes é o saldo inicial de cada pessoa, copiado à mão.
 
 ### O que a etapa 4 entregou
 
@@ -98,7 +127,7 @@ A numeração das etapas é única para este repositório e o [dindin-web](https
 - **A aberta e as futuras.** O total delas é a soma dos itens (compras menos estornos, mais as parcelas projetadas), sem os pagamentos de fatura.
 - **Se a fechada foi paga.** Pelos pagamentos de fatura no cartão entre o fechamento dela e o da seguinte: `PAID`, `PARTIAL`, `UNPAID` ou `OVERDUE`. Os `payments` que a Pluggy manda com a fatura não servem: num banco real, eles são os de uma fatura de dois meses antes. É só leitura: um pagamento a mais ou parcial não é erro, é o que o banco registrou.
 
-**A compra parcelada** (`groupInstallments`) junta as parcelas pela data da compra, que vem com a hora e é igual em toda parcela (a parcela pendente às vezes traz só o dia, à meia-noite UTC, e esse zero é lido como data, sem fuso), pelo número de parcelas, pelo sentido e pelo valor da parcela, a menos de centavos de arredondamento. A descrição não entra: o mesmo banco escreve uma na parcela lançada e outra na futura. Duas compras iguais no mesmo dia viram duas. A chave da compra é estável entre syncs: é nela que o rateio da etapa 5 vai morar.
+**A compra parcelada** (`groupInstallments`) junta as parcelas pela data da compra, que vem com a hora e é igual em toda parcela (a parcela pendente às vezes traz só o dia, à meia-noite UTC, e esse zero é lido como data, sem fuso), pelo número de parcelas, pelo sentido e pelo valor da parcela, a menos de centavos de arredondamento. A descrição não entra: o mesmo banco escreve uma na parcela lançada e outra na futura. Duas compras iguais no mesmo dia viram duas. A chave da compra é estável entre syncs: é nela que o rateio da etapa 5 mora.
 
 **A parcela projetada** (`projectInstallments`) é a que o banco ainda não mostrou, depois da última vista, uma por fatura, com o valor dela. Nos dados reais, parte dos bancos já lança as parcelas futuras (e aí não há nada a projetar) e parte lança uma por mês. A decisão é por compra, sem configurar o cartão. Quando a parcela real chega, a projetada some: nunca as duas. As anteriores à primeira vista não são projetadas, e compra com estorno parcelado do mesmo valor não projeta nada.
 

@@ -16,6 +16,7 @@ function movement(overrides: Partial<IClassifiable> = {}): IClassifiable {
     counterpartyName: null,
     manualClassification: null,
     manualCategory: null,
+    manualPerson: null,
     ...overrides,
   };
 }
@@ -40,6 +41,7 @@ function rule(overrides: Partial<IRule> = {}): IRule {
     direction: 'OUT',
     classification: null,
     categoryId: null,
+    personId: null,
     createdAt: new Date('2026-12-01T00:00:00Z'),
     ...overrides,
   };
@@ -369,6 +371,77 @@ describe('classifyMovements', () => {
       const debit = movement({ amountCents: -120_000 });
 
       expect(classify([card, debit])(debit).classification).toBe('EXPENSE');
+    });
+  });
+  describe('recebimento de pessoa', () => {
+    const pixIn = (overrides: Partial<IClassifiable> = {}) =>
+      movement({ amountCents: 5_000, counterpartyName: 'ANA SOUZA', ...overrides });
+
+    it('a regra "contraparte → pessoa" marca o recebimento e a pessoa', () => {
+      const inflow = pixIn();
+      const personRule = rule({
+        field: 'COUNTERPARTY',
+        contains: 'ANA SOUZA',
+        direction: 'IN',
+        classification: 'PERSON_REPAYMENT',
+        personId: 'ana',
+      });
+
+      expect(classify([inflow], [personRule])(inflow)).toMatchObject({
+        classification: 'PERSON_REPAYMENT',
+        classificationSource: 'RULE',
+        personId: 'ana',
+        personSource: 'RULE',
+        ruleId: personRule.id,
+      });
+    });
+
+    it('a pessoa que eu disse vence a da regra', () => {
+      const inflow = pixIn({
+        manualClassification: 'PERSON_REPAYMENT',
+        manualPerson: { personId: 'bia' },
+      });
+      const personRule = rule({
+        field: 'COUNTERPARTY',
+        contains: 'ANA',
+        direction: 'IN',
+        classification: 'PERSON_REPAYMENT',
+        personId: 'ana',
+      });
+
+      expect(classify([inflow], [personRule])(inflow)).toMatchObject({
+        personId: 'bia',
+        personSource: 'MANUAL',
+      });
+    });
+
+    it('classifiquei à mão como recebimento: a pessoa vem da regra de pessoa que casar', () => {
+      const inflow = pixIn({ manualClassification: 'PERSON_REPAYMENT' });
+      const personRule = rule({
+        field: 'COUNTERPARTY',
+        contains: 'ANA',
+        direction: 'IN',
+        classification: 'PERSON_REPAYMENT',
+        personId: 'ana',
+      });
+
+      expect(classify([inflow], [personRule])(inflow)).toMatchObject({
+        classificationSource: 'MANUAL',
+        personId: 'ana',
+        personSource: 'RULE',
+      });
+    });
+
+    it('fora de recebimento não há pessoa, mesmo com pessoa escolhida', () => {
+      const inflow = pixIn({ manualClassification: 'INCOME', manualPerson: { personId: 'ana' } });
+
+      expect(classify([inflow])(inflow)).toMatchObject({ personId: null, personSource: null });
+    });
+
+    it('recebimento sem pessoa e sem regra fica sem pessoa', () => {
+      const inflow = pixIn({ manualClassification: 'PERSON_REPAYMENT' });
+
+      expect(classify([inflow])(inflow)).toMatchObject({ personId: null, personSource: null });
     });
   });
 });

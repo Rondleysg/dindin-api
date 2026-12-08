@@ -12,7 +12,8 @@ export const MIN_RULE_PATTERN = 3;
 
 /**
  * "Sempre que a descrição (ou a contraparte) contiver X, numa saída (ou
- * entrada) → classificação e/ou categoria." Nasce de uma correção minha.
+ * entrada) → classificação e/ou categoria", ou, numa entrada, "→ recebimento
+ * da pessoa Y". Nasce de uma correção minha.
  */
 export interface IRule {
   readonly id: string;
@@ -22,6 +23,8 @@ export interface IRule {
   readonly direction: IRuleDirection;
   readonly classification: IClassification | null;
   readonly categoryId: string | null;
+  /** Só em regra de entrada, com classificação `PERSON_REPAYMENT`. */
+  readonly personId: string | null;
   readonly createdAt: Date;
 }
 
@@ -34,6 +37,7 @@ export interface IRuleView {
   readonly direction: IRuleDirection;
   readonly classification: IClassification | null;
   readonly categoryId: string | null;
+  readonly personId: string | null;
   readonly createdAt: string;
 }
 

@@ -9,6 +9,7 @@ const ruleSchema = new Schema(
     direction: { type: String, enum: RULE_DIRECTIONS, required: true },
     classification: { type: String, enum: CLASSIFICATIONS, default: null },
     categoryId: { type: Types.ObjectId, default: null },
+    personId: { type: Types.ObjectId, default: null },
   },
   { timestamps: true, versionKey: false },
 );
