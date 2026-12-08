@@ -464,4 +464,46 @@ describe('PluggyProvider', () => {
       );
     });
   });
+
+  describe('deleteItem', () => {
+    it('manda DELETE /items/{id} e aceita 204 sem corpo', async () => {
+      const fake = fakePluggy({
+        [`/items/${ITEM_ID}`]: (call) =>
+          call.method === 'DELETE' ? new Response(null, { status: 204 }) : json(405, {}),
+      });
+
+      await expect(provider(fake).deleteItem(ITEM_ID)).resolves.toBeUndefined();
+      expect(fake.calls.at(-1)).toEqual({
+        method: 'DELETE',
+        path: `/items/${ITEM_ID}`,
+        apiKey: 'key-1',
+      });
+    });
+
+    it('item que já não existe conta como apagado', async () => {
+      await expect(provider(fakePluggy()).deleteItem(ITEM_ID)).resolves.toBeUndefined();
+    });
+
+    it('chave recusada: renova e repete o DELETE', async () => {
+      const fake = fakePluggy({
+        [`/items/${ITEM_ID}`]: (call) =>
+          call.method === 'DELETE' ? new Response(null, { status: 204 }) : json(200, ITEM),
+      });
+      const pluggy = provider(fake);
+      await pluggy.getItem(ITEM_ID);
+      fake.revoked.add('key-1');
+
+      await pluggy.deleteItem(ITEM_ID);
+
+      expect(fake.calls.filter((call) => call.method === 'DELETE')).toHaveLength(2);
+      expect(fake.calls.at(-1)?.apiKey).toBe('key-2');
+    });
+
+    it('outra recusa vira erro de provedor', async () => {
+      const fake = fakePluggy({ [`/items/${ITEM_ID}`]: () => json(500, {}) });
+      await expect(provider(fake).deleteItem(ITEM_ID)).rejects.toBeInstanceOf(
+        ProviderUnavailableError,
+      );
+    });
+  });
 });

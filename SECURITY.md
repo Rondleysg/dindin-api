@@ -1,0 +1,57 @@
+# Segurança
+
+O Dindin guarda extrato bancário. Este documento diz o que ele protege, como, e o que fica por conta de quem o opera.
+
+## Reportar uma vulnerabilidade
+
+Não abra issue pública. Use o **Report a vulnerability** da aba Security do repositório (aviso privado do GitHub). A resposta vem em até 7 dias.
+
+## O modelo
+
+- **Um usuário só.** Não há cadastro nem `userId` nas coleções: a conta protege o acesso, não separa dados. Isso elimina IDOR por construção.
+- **Sem webhook e sem URL pública obrigatória.** A API só faz chamadas de saída para a Pluggy. Pode rodar só na rede local.
+- **Só leitura no Open Finance.** O Dindin lê contas, lançamentos e faturas. Não inicia pagamento nem transferência.
+
+## Autenticação
+
+| Item                | Como                                                                                                                  |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Senha               | argon2id. Mínimo de 12 caracteres, criada por `npm run user:create`, sem eco no terminal                              |
+| Access token        | JWT HS256 de 15 min, só na memória do front                                                                           |
+| Refresh token       | Opaco, rotativo, em cookie `httpOnly`, `SameSite=Strict`, `Secure` em produção, `path=/api/auth`. No banco, só o hash |
+| Reuso de refresh    | Um refresh já usado encerra todas as sessões                                                                          |
+| Força bruta         | 10 logins errados por IP a cada 15 min; 5 tentativas de exclusão com senha errada                                     |
+| E-mail desconhecido | Mesma mensagem e mesmo tempo de resposta da senha errada                                                              |
+| Ação destrutiva     | Excluir a conta pede a senha de novo e a frase `EXCLUIR TUDO`                                                         |
+
+## Dados
+
+- **Nunca o payload cru da Pluggy.** O adaptador descarta documento de terceiros (CPF/CNPJ), linha digitável e o resto de `paymentData`. Da contraparte, fica só o nome.
+- **Nunca número de cartão.** Só os quatro últimos dígitos.
+- **Logs** (Pino com `redact`): nunca senha, tokens, cookies, `X-API-KEY`, `apiKey`, `clientSecret` nem `paymentData`. Da Pluggy, só método, rota e status, nunca o corpo da resposta.
+- **Sentry** (opcional): só a exceção e as tags que o código põe. Sem integrações automáticas, sem requisição, cookies, headers, usuário ou breadcrumbs.
+- **Exportação** (`GET /api/export`): tudo menos as sessões e o hash da senha. Sai com `Cache-Control: no-store` e fica registrada na auditoria.
+- **Exclusão** (`DELETE /api/account`): apaga os itens na Pluggy e todas as coleções. Fica só um registro de que a exclusão aconteceu, sem IP nem navegador.
+- **Auditoria**: login certo e errado, exportação e tentativa de exclusão, com IP e navegador. Nunca o e-mail ou a senha tentados. Expira em 180 dias.
+
+## HTTP
+
+- `helmet`, CORS com allowlist estrita (`CORS_ORIGINS`, nunca `*`), corpo limitado a 100 kb, sanitização contra operadores do Mongo (`$`, `.`) no corpo, rate limit geral de 300 req/min por IP.
+- Erros esperados devolvem a mensagem; qualquer outro vira 500 genérico com `correlationId`. Stack trace nunca sai na resposta.
+- A imagem Docker roda como usuário `node`, não root.
+
+## Segredos
+
+Todos no `.env`, validado por Zod no boot (configuração errada derruba o processo). O `.env` não é versionado.
+
+| Segredo                | Validade     | Rotação                                                                              |
+| ---------------------- | ------------ | ------------------------------------------------------------------------------------ |
+| `JWT_ACCESS_SECRET`    | Sem prazo    | Trocar encerra todos os access tokens; os refresh continuam                          |
+| `PLUGGY_CLIENT_SECRET` | **180 dias** | Ver [DEPLOY.md](DEPLOY.md#rotacionar-o-clientsecret-da-pluggy)                       |
+| Senha do usuário       | Sem prazo    | `npm run user:create` só cria; para trocar, apague o usuário no Mongo e crie de novo |
+
+## Fora do escopo
+
+- Criptografia em repouso: fica com o disco ou o Mongo gerenciado de quem opera.
+- HTTPS: fica com o proxy na frente da API (ver [DEPLOY.md](DEPLOY.md)).
+- Proteção do próprio computador onde a API roda.

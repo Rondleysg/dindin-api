@@ -1,6 +1,7 @@
 import { type ErrorRequestHandler } from 'express';
 import { AppError } from '@shared/errors';
 import { logger } from '@infrastructure/logger/logger';
+import { reportError } from '@infrastructure/monitoring/error-reporter';
 
 export interface IErrorBody {
   readonly code: string;
@@ -49,6 +50,10 @@ export const errorMiddleware: ErrorRequestHandler = (error: unknown, req, res, _
   }
 
   logger.error({ err: error, correlationId }, 'Erro não tratado');
+  reportError(error, {
+    correlationId,
+    route: req.route ? String((req.route as { path: unknown }).path) : undefined,
+  });
   res.status(500).json({
     code: 'INTERNAL_ERROR',
     message: 'Erro interno. Tente novamente.',

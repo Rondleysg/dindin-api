@@ -133,4 +133,10 @@ export interface IOpenFinanceProvider {
   ): Promise<readonly IProviderTransaction[]>;
   /** As faturas fechadas de um cartão. */
   listBills(accountId: string): Promise<readonly IProviderBill[]>;
+  /**
+   * Apaga o item no provedor: a Pluggy descarta os dados dele e revoga o
+   * consentimento do Open Finance quando cabe. Um item que já não existe
+   * conta como apagado.
+   */
+  deleteItem(itemId: string): Promise<void>;
 }

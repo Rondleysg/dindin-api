@@ -4,6 +4,7 @@ import { type IOpenFinanceProvider } from '@domain/open-finance/i-open-finance-p
 import { CreateConnectionService } from '@domain/connection/services/create-connection-service';
 import { ListConnectionsService } from '@domain/connection/services/list-connections-service';
 import { SyncConnectionService } from '@domain/connection/services/sync-connection-service';
+import { SyncAllConnectionsService } from '@domain/connection/services/sync-all-connections-service';
 import { ListMovementsService } from '@domain/movement/services/list-movements-service';
 import { ManualMovementService } from '@domain/movement/services/manual-movement-service';
 import { AccountService } from '@domain/connection/services/account-service';
@@ -68,10 +69,16 @@ export function createDefaultOpenFinanceProvider(): IOpenFinanceProvider {
  * recorrências e o resumo do mês: os módulos que dividem os mesmos
  * repositórios e o mesmo reclassificador.
  */
+export interface IOpenFinanceModule {
+  readonly controllers: readonly IController[];
+  /** Uma rodada do job de sync: o `main` a agenda. */
+  readonly syncAllConnectionsService: SyncAllConnectionsService;
+}
+
 export function createOpenFinanceModule(deps: {
   readonly provider: IOpenFinanceProvider;
   readonly authMiddleware: RequestHandler;
-}): readonly IController[] {
+}): IOpenFinanceModule {
   const { authMiddleware } = deps;
   const connectionRepository = new ConnectionRepository();
   const accountRepository = new AccountRepository();
@@ -129,7 +136,7 @@ export function createOpenFinanceModule(deps: {
     cardService,
   });
 
-  return [
+  const controllers: readonly IController[] = [
     new ConnectionController({
       createConnectionService: new CreateConnectionService({
         provider: deps.provider,
@@ -197,4 +204,12 @@ export function createOpenFinanceModule(deps: {
       authMiddleware,
     }),
   ];
+
+  return {
+    controllers,
+    syncAllConnectionsService: new SyncAllConnectionsService({
+      connectionRepository,
+      syncConnectionService,
+    }),
+  };
 }

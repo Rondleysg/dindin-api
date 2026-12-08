@@ -42,6 +42,15 @@ export const envSchema = z
     PLUGGY_CLIENT_ID: optionalText,
     PLUGGY_CLIENT_SECRET: optionalText,
     PLUGGY_BASE_URL: z.string().url().default('https://api.pluggy.ai'),
+
+    /* De quantas em quantas horas o job sincroniza as conexões. 0 desliga. */
+    SYNC_INTERVAL_HOURS: z.coerce.number().min(0).max(24).default(6),
+
+    /* Sentry, opcional. Sem DSN, os erros ficam só no log. */
+    SENTRY_DSN: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z.string().url().optional(),
+    ),
   })
   .refine((env) => Boolean(env.PLUGGY_CLIENT_ID) === Boolean(env.PLUGGY_CLIENT_SECRET), {
     message: 'PLUGGY_CLIENT_ID e PLUGGY_CLIENT_SECRET vão juntas: preencha as duas ou nenhuma',

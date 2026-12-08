@@ -1,5 +1,6 @@
 import { type IProviderConnector } from '@domain/open-finance/i-open-finance-provider';
 import { type IAccount, type IAccountView, toAccountView } from './account';
+import { connectionAlerts, type IConnectionAlert } from './connection-alerts';
 
 /** Um item da Pluggy: uma instituição conectada. */
 export interface IConnection {
@@ -35,6 +36,8 @@ export interface IConnectionView {
   readonly lastSyncAt: string | null;
   readonly lastSyncError: string | null;
   readonly isSyncing: boolean;
+  /** O que o usuário precisa fazer por esta conexão, do mais grave ao mais leve. */
+  readonly alerts: readonly IConnectionAlert[];
   readonly accounts: readonly IAccountView[];
 }
 
@@ -54,6 +57,7 @@ export function institutionName(connection: IConnection, accounts: readonly IAcc
 export function toConnectionView(
   connection: IConnection,
   accounts: readonly IAccount[],
+  now: Date = new Date(),
 ): IConnectionView {
   return {
     id: connection.id,
@@ -71,6 +75,7 @@ export function toConnectionView(
     lastSyncAt: connection.lastSyncAt?.toISOString() ?? null,
     lastSyncError: connection.lastSyncError,
     isSyncing: connection.syncStartedAt !== null,
+    alerts: connectionAlerts(connection, now),
     accounts: accounts.map(toAccountView),
   };
 }

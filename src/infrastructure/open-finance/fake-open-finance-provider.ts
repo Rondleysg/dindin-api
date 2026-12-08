@@ -29,6 +29,8 @@ export class FakeOpenFinanceProvider implements IOpenFinanceProvider {
   private readonly accounts = new Map<string, IProviderAccount[]>();
   private readonly transactions = new Map<string, IProviderTransaction>();
   private readonly bills = new Map<string, IProviderBill>();
+  /** Os itens apagados, na ordem, para os testes conferirem a exclusão da conta. */
+  readonly deletedItems: string[] = [];
   /** Quantas vezes cada consulta foi feita, para os testes conferirem o incremental. */
   readonly calls: { accountId: string; query: ITransactionQuery }[] = [];
 
@@ -92,5 +94,12 @@ export class FakeOpenFinanceProvider implements IOpenFinanceProvider {
 
   listBills(accountId: string): Promise<readonly IProviderBill[]> {
     return Promise.resolve([...this.bills.values()].filter((b) => b.accountId === accountId));
+  }
+
+  deleteItem(itemId: string): Promise<void> {
+    this.deletedItems.push(itemId);
+    this.items.delete(itemId);
+    this.accounts.delete(itemId);
+    return Promise.resolve();
   }
 }

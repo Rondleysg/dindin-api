@@ -110,6 +110,14 @@ export class PluggyProvider implements IOpenFinanceProvider {
     }
   }
 
+  async deleteItem(itemId: string): Promise<void> {
+    // 204 sem corpo; 404 = já não existe, que é o que se queria.
+    await this.request(`/items/${encodeURIComponent(itemId)}`, {
+      method: 'DELETE',
+      notFound: () => null,
+    });
+  }
+
   private parse<T>(what: string, parse: () => T): T {
     try {
       return parse();
@@ -119,27 +127,37 @@ export class PluggyProvider implements IOpenFinanceProvider {
     }
   }
 
+  /**
+   * `notFound` decide o que um 404 vira: um erro para lançar ou, devolvendo
+   * `null`, uma resposta vazia. Um `DELETE` não lê corpo.
+   */
   private async request(
     path: string,
-    handlers: { readonly notFound?: () => Error } = {},
+    options: { readonly notFound?: () => Error | null; readonly method?: 'GET' | 'DELETE' } = {},
     isRetry = false,
   ): Promise<unknown> {
     const apiKey = await this.getApiKey();
-    const response = await this.send(path, { headers: { 'X-API-KEY': apiKey.value } });
+    const method = options.method ?? 'GET';
+    const response = await this.send(path, { method, headers: { 'X-API-KEY': apiKey.value } });
 
     if ((response.status === 401 || response.status === 403) && !isRetry) {
       // Chave revogada ou vencida antes da hora: descarta e tenta uma vez mais.
       if (this.apiKey === apiKey) this.apiKey = null;
-      return this.request(path, handlers, true);
+      return this.request(path, options, true);
     }
-    if (response.status === 404 && handlers.notFound) throw handlers.notFound();
+    if (response.status === 404 && options.notFound) {
+      const error = options.notFound();
+      if (error) throw error;
+      return null;
+    }
     if (!response.ok) {
       logger.warn(
-        { status: response.status, route: path.split('?')[0] },
+        { status: response.status, method, route: path.split('?')[0] },
         'Pluggy recusou a chamada',
       );
       throw new ProviderUnavailableError('A Pluggy não respondeu como esperado');
     }
+    if (method === 'DELETE') return null;
     return this.readJson(response, path);
   }
 

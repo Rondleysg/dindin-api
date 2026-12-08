@@ -43,6 +43,7 @@ describe('parseEnv', () => {
         ACCESS_TOKEN_TTL_MINUTES: 15,
         REFRESH_TOKEN_TTL_DAYS: 30,
         PLUGGY_BASE_URL: 'https://api.pluggy.ai',
+        SYNC_INTERVAL_HOURS: 6,
       },
     });
   });
@@ -86,6 +87,22 @@ describe('parseEnv', () => {
       if (!result.success) {
         expect(result.issues.join('\n')).toContain('PLUGGY_CLIENT_SECRET');
       }
+    });
+  });
+
+  describe('sync automático e Sentry', () => {
+    it('aceita 0 para desligar o sync e recusa mais de 24 h', () => {
+      const off = parseEnv({ ...minimal, SYNC_INTERVAL_HOURS: '0' });
+      expect(off.success && off.env.SYNC_INTERVAL_HOURS).toBe(0);
+      expect(parseEnv({ ...minimal, SYNC_INTERVAL_HOURS: '25' }).success).toBe(false);
+    });
+
+    it('SENTRY_DSN vazio vale como ausente; preenchido, precisa ser URL', () => {
+      const empty = parseEnv({ ...minimal, SENTRY_DSN: '' });
+      expect(empty.success && empty.env.SENTRY_DSN).toBeUndefined();
+      expect(parseEnv({ ...minimal, SENTRY_DSN: 'nao-e-url' }).success).toBe(false);
+      const set = parseEnv({ ...minimal, SENTRY_DSN: 'https://chave@o0.ingest.sentry.io/1' });
+      expect(set.success && set.env.SENTRY_DSN).toBe('https://chave@o0.ingest.sentry.io/1');
     });
   });
 });

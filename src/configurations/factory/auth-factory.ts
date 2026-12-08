@@ -10,6 +10,7 @@ import { UserRepository } from '@infrastructure/database/repositories/user-repos
 import { SessionRepository } from '@infrastructure/database/repositories/session-repository';
 import { ArgonPasswordHasher } from '@infrastructure/security/argon-password-hasher';
 import { JwtTokenService } from '@infrastructure/security/jwt-token-service';
+import { AuditRepository } from '@infrastructure/database/repositories/audit-repository';
 
 export interface IAuthModule {
   readonly controller: AuthController;
@@ -35,7 +36,12 @@ export function createAuthModule(): IAuthModule {
   return {
     authMiddleware,
     controller: new AuthController({
-      loginService: new LoginService({ ...sessionDeps, userRepository, passwordHasher }),
+      loginService: new LoginService({
+        ...sessionDeps,
+        userRepository,
+        passwordHasher,
+        auditRepository: new AuditRepository(),
+      }),
       refreshSessionService: new RefreshSessionService({ ...sessionDeps, userRepository }),
       logoutService: new LogoutService({ sessionRepository, tokenService }),
       getCurrentUserService: new GetCurrentUserService({ userRepository }),

@@ -26,6 +26,11 @@ services:
         condition: service_healthy
     ports:
       - '3334:3334'
+    # Segredos (JWT, Pluggy, Sentry) vêm do .env; o que está em `environment`
+    # abaixo tem precedência sobre ele.
+    env_file:
+      - path: .env
+        required: false
     environment:
       NODE_ENV: production
       PORT: 3334
