@@ -266,6 +266,26 @@ describe('classificação, categorias e regras', () => {
       expect((await api.get('/api/rules')).body.rules).toHaveLength(1);
     });
 
+    it('compara sem pontuação: o trecho pode atravessar a barra de "tipo|contraparte"', async () => {
+      provider.upsertTransaction(providerTransaction({ description: 'Pix enviado|ZÉ DA FEIRA' }));
+      provider.upsertTransaction(providerTransaction({ description: 'Pix enviado|ZÉ DA FEIRA*2' }));
+      await sync();
+      const food = await categoryNamed('Alimentação');
+      const first = await movementBy('Pix enviado|ZÉ DA FEIRA');
+
+      const response = await api.patch(`/api/movements/${first.id}/annotation`, {
+        categoryId: food,
+        rule: { field: 'DESCRIPTION', contains: 'enviado zé da feira' },
+      });
+
+      expect(response.status).toBe(200);
+      expect(response.body.rule.contains).toBe('ENVIADO ZE DA FEIRA');
+      expect((await movementBy('Pix enviado|ZÉ DA FEIRA*2')).annotation).toMatchObject({
+        categoryId: food,
+        categorySource: 'RULE',
+      });
+    });
+
     it('a correção manual vence a regra', async () => {
       const food = await categoryNamed('Alimentação');
       const market = await categoryNamed('Mercado');

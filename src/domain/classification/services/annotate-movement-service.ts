@@ -12,7 +12,7 @@ import {
   ruleMatches,
   toRuleView,
 } from '../entity/rule';
-import { normalizeText } from '../entity/text';
+import { matchableText } from '../entity/text';
 import { type ICategoryRepository } from '../repository/i-category-repository';
 import { type IRuleRepository } from '../repository/i-rule-repository';
 import { type ReclassifyService } from './reclassify-service';
@@ -65,7 +65,7 @@ export class AnnotateMovementService {
       if (classification === null && categoryId === null) {
         throw invalid('rule', 'A regra precisa de uma classificação ou de uma categoria');
       }
-      const contains = normalizeText(input.rule.contains);
+      const contains = matchableText(input.rule.contains);
       if (contains.length < MIN_RULE_PATTERN) {
         throw invalid('rule.contains', `Use pelo menos ${MIN_RULE_PATTERN} letras`);
       }

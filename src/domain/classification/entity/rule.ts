@@ -1,5 +1,5 @@
 import { type IClassification } from './annotation';
-import { normalizeText } from './text';
+import { matchableText } from './text';
 
 export const RULE_FIELDS = ['DESCRIPTION', 'COUNTERPARTY'] as const;
 export type IRuleField = (typeof RULE_FIELDS)[number];
@@ -17,7 +17,7 @@ export const MIN_RULE_PATTERN = 3;
 export interface IRule {
   readonly id: string;
   readonly field: IRuleField;
-  /** Já normalizado ({@link normalizeText}). */
+  /** Já normalizado ({@link matchableText}). */
   readonly contains: string;
   readonly direction: IRuleDirection;
   readonly classification: IClassification | null;
@@ -51,5 +51,5 @@ export function ruleMatches(rule: IRule, subject: IRuleSubject): boolean {
   const direction: IRuleDirection = subject.amountCents < 0 ? 'OUT' : 'IN';
   if (rule.direction !== direction) return false;
   const text = rule.field === 'DESCRIPTION' ? subject.description : subject.counterpartyName;
-  return text !== null && normalizeText(text).includes(rule.contains);
+  return text !== null && matchableText(text).includes(rule.contains);
 }
