@@ -58,6 +58,7 @@ describe('mapProviderAccount', () => {
       providerAccountId: 'acc-1',
       type: 'BANK',
       name: 'Conta Corrente',
+      institutionName: 'Conta Corrente',
       numberLast4: '3450',
       balanceCents: 123456,
       credit: null,
@@ -93,6 +94,7 @@ describe('mapProviderAccount', () => {
     const facts = mapProviderAccount(card(), OPEN_FINANCE);
 
     expect(facts.balanceCents).toBe(-201240);
+    expect(facts.institutionName).toBeNull();
     expect(facts.credit).toEqual({
       brand: 'MASTERCARD',
       limitCents: 300000,

@@ -19,6 +19,7 @@ const accountSchema = new Schema(
     type: { type: String, enum: ['BANK', 'CREDIT'], required: true },
     subtype: { type: String, required: true },
     name: { type: String, required: true },
+    institutionName: { type: String, default: null },
     numberLast4: { type: String, default: null },
     balanceCents: { type: Number, required: true },
     currencyCode: { type: String, required: true },

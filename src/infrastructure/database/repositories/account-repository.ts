@@ -23,6 +23,7 @@ function toAccount(record: IAccountRecord): IAccount {
     type: record.type,
     subtype: record.subtype,
     name: record.name,
+    institutionName: record.institutionName ?? null,
     numberLast4: record.numberLast4 ?? null,
     balanceCents: record.balanceCents,
     currencyCode: record.currencyCode,

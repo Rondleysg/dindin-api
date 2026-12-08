@@ -94,6 +94,7 @@ describe('mapProviderTransaction', () => {
       ['CONVENIO_ARRECADACAO', 'BOLETO'],
       ['CARTAO', 'CARD'],
       ['PAGAMENTO_FATURA', 'BILL_PAYMENT'],
+      ['PAGAMENTO', 'CARD'],
       ['PACOTE_TARIFA_SERVICOS', 'FEE'],
       ['SAQUE', 'WITHDRAWAL'],
       ['DEPOSITO', 'DEPOSIT'],
