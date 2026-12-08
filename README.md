@@ -25,6 +25,8 @@ Crie a conta (uma só; a senha é pedida sem eco):
 npm run user:create -- --name "Seu Nome" --email voce@exemplo.com
 ```
 
+Sem `PLUGGY_CLIENT_ID`/`PLUGGY_CLIENT_SECRET`, a API sobe com o **provedor falso**, que serve o item de sandbox gravado pelo spike (`test/fixtures/pluggy/sandbox/`). Para conectá-lo, cole na tela de Conexões o `id` de `test/fixtures/pluggy/sandbox/item.json`.
+
 ```bash
 curl http://localhost:3334/api/health          # liveness  -> 200
 curl http://localhost:3334/api/health/ready    # readiness -> 200 com o Mongo de pé, 503 sem ele
@@ -39,6 +41,7 @@ As portas fogem das padrão (3333, 27017 e 5173) para conviver com outros projet
 | `npm run typecheck`               | `tsc --noEmit` sobre `src/` e `test/`     |
 | `npm run lint` / `npm run format` | ESLint (type-checked) e Prettier          |
 | `npm test` / `npm run test:cov`   | Jest, com e sem cobertura                 |
+| `npm run pluggy:spike`            | Despeja um item da Pluggy (ver etapa 2)   |
 
 ## Arquitetura
 
@@ -73,13 +76,95 @@ A numeração das etapas é única para este repositório e o [dindin-web](https
 | Etapa                                  | Entrega                                                                                                |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | 0 — Fundação                           | ✅ Toolchain, env validado por Zod, hierarquia de erros, logger com `redact`, health/ready, Docker, CI |
-| 1 — Login de um usuário só             | ⏳                                                                                                     |
-| 2 — Conexões, contas e extrato         | ⏳ Começa com o spike da Pluggy                                                                        |
+| 1 — Login de um usuário só             | ✅ Login, refresh rotativo em cookie, logout, rota protegida, rate limit                               |
+| 2 — Conexões, contas e extrato         | ✅ Spike da Pluggy, adaptador e provedor falso, sync incremental, extrato unificado                    |
 | 3 — Classificação, categorias e regras | ⏳                                                                                                     |
 | 4 — Cartões e faturas                  | ⏳                                                                                                     |
 | 5 — Pessoas e rateio                   | ⏳                                                                                                     |
 | 6 — Assinaturas, receitas e o mês      | ⏳                                                                                                     |
 | 7 — Endurecimento e uso diário         | ⏳                                                                                                     |
+
+### O que a etapa 2 entregou
+
+| Rota                             | O que faz                                                                                                                                                   |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/connections`          | `{ itemId }` de um item que já existe na Pluggy → conexão + primeiro sync. 404 se a Pluggy não o conhece, 409 se já está conectado                          |
+| `GET /api/connections`           | As conexões com as contas: saldo, limite, fechamento e vencimento do cartão, validade do consentimento                                                      |
+| `POST /api/connections/:id/sync` | Sincroniza e devolve a conexão e um resumo (`created`, `updated`, `restored`, `deleted`, `notice`). 409 se já há um sync rodando                            |
+| `GET /api/movements`             | Extrato de todas as contas. Filtros: `accountId` (um ou vários), `from`/`to` (datas civis, inclusivas), `status`. Paginação por `page`/`pageSize` (até 200) |
+
+Todas exigem login.
+
+**Como conectar um banco.** Uso pessoal, pelo Meu Pluggy (grátis, até 5 conexões):
+
+1. no Meu Pluggy, autorize o banco pelo Open Finance;
+2. no Dashboard da Pluggy, abra Applications → sua aplicação → Demo → Connected Items e copie o id do item;
+3. cole o id na tela de Conexões do dindin-web.
+
+O `GET /v2/items` não funciona no Meu Pluggy, por isso o id é colado à mão. O item é atualizado pela Pluggy a cada 24 h e não aceita atualização manual: "sincronizar" só lê o que a Pluggy já coletou.
+
+**A Pluggy atrás de uma porta.** O domínio conhece `IOpenFinanceProvider` (`domain/open-finance/`), não a Pluggy. Há dois adaptadores em `infrastructure/open-finance/`:
+
+- `PluggyProvider`, com `fetch` nativo. A apiKey (2 h) fica só em memória, é renovada 10 minutos antes de vencer e mais uma vez se a Pluggy recusar com 401/403. Chamadas simultâneas esperam a mesma autenticação. O Zod lê só o recorte usado: documento de pagador e recebedor, linha digitável e número de cartão são descartados na leitura e nunca chegam ao banco nem ao log.
+- `FakeOpenFinanceProvider`, sobre as fixtures do spike, lidas pelo mesmo parser. Serve aos testes e ao desenvolvimento sem credenciais.
+
+**O sync, por conta:**
+
+| Leitura                                          | Para quê                                                                                  |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| Primeira vez: o histórico inteiro                | Carga inicial                                                                             |
+| `createdAtFrom` = último `createdAt` visto − 1 h | O que a Pluggy registrou desde o último sync, inclusive lançamento tardio com data antiga |
+| `dateFrom` = hoje − 60 dias                      | Conferência: `PENDING → POSTED`, valor corrigido e deleção                                |
+
+- Tudo é gravado pelo id da Pluggy (`upsert`), então sincronizar duas vezes não duplica nada. `PENDING → POSTED` atualiza o mesmo registro, e a anotação da etapa 3 vai junto.
+- O que some da janela de conferência vira _soft delete_ e sai do extrato. Se a Pluggy o devolver depois, ele volta com o mesmo id.
+- Uma conferência que volta vazia não apaga nada: é o que a Pluggy devolve quando perde o acesso ao banco.
+- O lock por conexão é um `findOneAndUpdate` em `syncStartedAt`. Um lock com mais de 10 minutos é de um processo que morreu e é tomado.
+- O estado do item decide o que ler. Em `LOGIN_ERROR`, `OUTDATED`, `WAITING_USER_INPUT` e `UPDATING`, a Pluggy manda não ler nada: o sync só grava o estado e um aviso (`lastSyncError`). Em `PARTIAL_SUCCESS`, lê só os produtos que o `statusDetail` não marca como `isUpdated: false`.
+- Uma falha no sync grava a mensagem na conexão e solta o lock. Se o primeiro sync falha, a conexão fica criada com o erro à vista.
+
+**Os fatos de um lançamento** (`Movement`): data civil em São Paulo, valor em centavos com o sinal de quem tem a conta (negativo sai), status, método, `operationType` cru, nome da contraparte (nunca o documento), parcela e `billId`. O usuário não edita nada disso.
+
+- **Data civil.** Uma compra às 23h30 de Brasília chega da Pluggy já no dia seguinte em UTC. A data é convertida pelo fuso, nunca cortando o ISO.
+- **Sinal do cartão.** A documentação diz que, no cartão, a compra é positiva e o pagamento é negativo. O Pluggy Bank faz o contrário e marca tudo como `CREDIT`. A convenção é escolhida pelo conector (`cardAmountConventionOf`): sandbox direto = compra negativa, o resto = a documentada. O `type` do cartão é ignorado.
+- **Conta.** Nunca guarda o número: só os últimos 4 dígitos e um hash de conector + tipo + número, que sobrevive a uma reconexão (a Pluggy troca todos os ids).
+
+**pluggy-doctor.** A integração passou pela skill `pluggy-doctor`, validada contra a documentação pública por falta do MCP. Ela apontou um problema, já corrigido: o sync lia o item mesmo em `LOGIN_ERROR`. Com o consentimento vencido, a leitura volta vazia, e a conferência apagaria o extrato recente. Ficaram duas ressalvas, assumidas:
+
+- sem webhook, as deleções são descobertas relendo a janela de 60 dias, e não pelo evento `transactions/deleted`. A documentação recomenda o webhook, mas ele exige URL pública, e o refresh de 24 h do Meu Pluggy não traz nada que o sync não pegue;
+- o status HTTP de uma apiKey vencida não está documentado. O adaptador trata 401 e 403 do mesmo jeito.
+
+### O spike da Pluggy
+
+`npm run pluggy:spike` autentica, cria ou lê um item e despeja contas, `/v2/transactions` e `/bills`. No terminal aparecem só contagens e enums.
+
+```bash
+npm run pluggy:spike                      # cria um item no Pluggy Bank (user-ok / password-ok)
+npm run pluggy:spike -- --open-finance    # cria um item no sandbox Open Finance
+npm run pluggy:spike -- --item <itemId>   # lê um item que já existe (ex.: o do Meu Pluggy)
+```
+
+O item de sandbox vira fixture em `test/fixtures/pluggy/sandbox/`, que é commitada e anonimizada. Um banco real vai para `.spike/<itemId>/`, que o git ignora.
+
+**Respostas.** Rodado no Pluggy Bank, que não é Open Finance. O sandbox Open Finance recusou o login (400), e o banco real ainda não foi lido. A coluna do meio é o que a documentação diz.
+
+| Pergunta                                        | Pluggy Bank (rodado)                                                                         | Documentação (Open Finance)                                                                                                                                     |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `purchaseDate` vem?                             | Não (0 de 1 parcela)                                                                         | Documentado como "data original da compra", sem dizer por qual conector vem                                                                                     |
+| As parcelas futuras aparecem?                   | Não: só a 2/6, sem as seguintes                                                              | Sim, como `PENDING`. Uns bancos mandam todas de uma vez; outros, uma por mês                                                                                    |
+| A data da parcela é a da compra ou a da fatura? | Não dá para saber (sem `purchaseDate`)                                                       | Varia por banco: a 1ª tem a data da compra; as seguintes podem vir com a data de lançamento na fatura (`billPostDate`)                                          |
+| Como aparece o pagamento de fatura?             | Na conta: débito "PAGAMENTO FATURA CARTAO VISA", sem `operationType`. No cartão: não aparece | No cartão: `operationType` `PAGAMENTO_FATURA`, criado pela Pluggy a partir da fatura quando o banco não o reporta. Na conta: não há valor próprio (só `CARTAO`) |
+| `paymentData` vem preenchido?                   | Em 1 de 61 lançamentos (um boleto)                                                           | Não diz                                                                                                                                                         |
+| `creditData` traz fechamento e vencimento?      | Sim, completo. Duas faturas, sem `payments`                                                  | Sim. `billId` só vem por Open Finance; `totalAmount`, só pelos conectores diretos                                                                               |
+| Sinal do cartão                                 | Compra negativa, `type` `CREDIT` em tudo                                                     | Compra positiva, pagamento negativo                                                                                                                             |
+
+O que isso muda no desenho:
+
+- o sinal do cartão depende do conector, não do `type`;
+- a etapa 4 não pode confiar na data da parcela para agrupar uma compra: agrupa por cartão, descrição, `totalInstallments` e a sequência de `installmentNumber`;
+- a detecção de pagamento de fatura (etapa 3) precisa do `operationType` no cartão e da descrição na conta.
+
+Para confirmar no banco real, rode `npm run pluggy:spike -- --item <itemId>` com o item do Meu Pluggy e atualize a tabela com o que o `.spike/<itemId>/report.json` mostrar.
 
 ### O que a etapa 1 entregou
 
