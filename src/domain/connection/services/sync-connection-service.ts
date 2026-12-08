@@ -12,6 +12,8 @@ import { type IMovementRepository } from '@domain/movement/repository/i-movement
 import { cardAmountConventionOf } from '@domain/movement/entity/movement';
 import { mapProviderTransaction } from '@domain/movement/services/map-provider-transaction';
 import { type ReclassifyService } from '@domain/classification/services/reclassify-service';
+import { mapProviderBill } from '@domain/card/entity/bill';
+import { type IBillRepository } from '@domain/card/repository/i-bill-repository';
 import { mapProviderAccount } from './map-provider-account';
 import { planItemRead } from './plan-item-read';
 
@@ -48,6 +50,7 @@ export interface ISyncConnectionDeps {
   readonly connectionRepository: IConnectionRepository;
   readonly accountRepository: IAccountRepository;
   readonly movementRepository: IMovementRepository;
+  readonly billRepository: IBillRepository;
   /** Depois de gravar os fatos, anota o que chegou (e refaz os pares). */
   readonly reclassifyService: ReclassifyService;
 }
@@ -57,7 +60,7 @@ function uniqueById(transactions: readonly IProviderTransaction[]): IProviderTra
 }
 
 /**
- * Sincroniza uma conexão: estado do item, contas e lançamentos.
+ * Sincroniza uma conexão: estado do item, contas, faturas fechadas e lançamentos.
  *
  * Por conta, duas leituras:
  * - **incremental**, por `createdAtFrom`: tudo que a Pluggy registrou desde o
@@ -121,6 +124,13 @@ export class SyncConnectionService {
         mapProviderAccount(providerAccount, item.connector),
       );
       totals.accounts += 1;
+      if (account.type === 'CREDIT') {
+        const bills = await provider.listBills(account.providerAccountId);
+        await this.deps.billRepository.upsertMany(
+          { accountId: account.id, connectionId: connection.id },
+          bills.map(mapProviderBill),
+        );
+      }
       if (!plan.transactions) continue;
 
       const result = await this.syncTransactions(connection, account, item.connector, now);

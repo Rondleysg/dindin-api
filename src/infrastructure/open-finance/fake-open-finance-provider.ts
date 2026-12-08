@@ -1,6 +1,7 @@
 import {
   type IOpenFinanceProvider,
   type IProviderAccount,
+  type IProviderBill,
   type IProviderItem,
   type IProviderTransaction,
   type ITransactionQuery,
@@ -12,6 +13,7 @@ export interface IFakeItemData {
   readonly item: IProviderItem;
   readonly accounts: readonly IProviderAccount[];
   readonly transactions: readonly IProviderTransaction[];
+  readonly bills?: readonly IProviderBill[];
 }
 
 /**
@@ -26,6 +28,7 @@ export class FakeOpenFinanceProvider implements IOpenFinanceProvider {
   private readonly items = new Map<string, IProviderItem>();
   private readonly accounts = new Map<string, IProviderAccount[]>();
   private readonly transactions = new Map<string, IProviderTransaction>();
+  private readonly bills = new Map<string, IProviderBill>();
   /** Quantas vezes cada consulta foi feita, para os testes conferirem o incremental. */
   readonly calls: { accountId: string; query: ITransactionQuery }[] = [];
 
@@ -37,6 +40,12 @@ export class FakeOpenFinanceProvider implements IOpenFinanceProvider {
     this.items.set(data.item.id, data.item);
     this.accounts.set(data.item.id, [...data.accounts]);
     for (const transaction of data.transactions) this.upsertTransaction(transaction);
+    for (const bill of data.bills ?? []) this.upsertBill(bill);
+  }
+
+  /** Uma fatura que o banco fechou (ou corrigiu) entre dois syncs. */
+  upsertBill(bill: IProviderBill): void {
+    this.bills.set(bill.id, bill);
   }
 
   /** Muda o estado do item, como a Pluggy faz entre dois syncs (ex.: `LOGIN_ERROR`). */
@@ -79,5 +88,9 @@ export class FakeOpenFinanceProvider implements IOpenFinanceProvider {
       return Promise.resolve(all.filter((t) => toCivilDate(t.date) >= query.dateFrom));
     }
     return Promise.resolve(all);
+  }
+
+  listBills(accountId: string): Promise<readonly IProviderBill[]> {
+    return Promise.resolve([...this.bills.values()].filter((b) => b.accountId === accountId));
   }
 }

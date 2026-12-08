@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   type IProviderAccount,
+  type IProviderBill,
   type IProviderItem,
   type IProviderTransaction,
 } from '@domain/open-finance/i-open-finance-provider';
@@ -88,6 +89,18 @@ const transactionSchema = z.object({
     .nullish(),
 });
 
+const billSchema = z.object({
+  id: text,
+  dueDate: civilDateText,
+  billClosingDate: civilDateText.nullish(),
+  totalAmount: z.number(),
+  totalAmountCurrencyCode: z.string().nullish(),
+  minimumPaymentAmount: z.number().nullish(),
+  financeCharges: z
+    .array(z.object({ type: z.string().nullish(), amount: z.number().nullish() }))
+    .nullish(),
+});
+
 /** `GET /accounts?itemId=`: as contas de um item cabem numa resposta. */
 export const accountsPageSchema = z.object({ results: z.array(accountSchema) });
 
@@ -95,6 +108,12 @@ export const accountsPageSchema = z.object({ results: z.array(accountSchema) });
 export const transactionsPageSchema = z.object({
   results: z.array(transactionSchema),
   next: z.string().nullish(),
+});
+
+/** `GET /bills?accountId=`: paginado por `page`, até `totalPages`. */
+export const billsPageSchema = z.object({
+  results: z.array(billSchema),
+  totalPages: z.number().int().nullish(),
 });
 
 export function parseItem(raw: unknown): IProviderItem {
@@ -177,4 +196,23 @@ export function parseAccount(raw: unknown): IProviderAccount {
 
 export function parseTransaction(raw: unknown): IProviderTransaction {
   return toProviderTransaction(transactionSchema.parse(raw));
+}
+
+export function toProviderBill(accountId: string, bill: z.infer<typeof billSchema>): IProviderBill {
+  return {
+    id: bill.id,
+    accountId,
+    dueDate: bill.dueDate,
+    closeDate: bill.billClosingDate ?? null,
+    totalAmount: bill.totalAmount,
+    minimumPaymentAmount: bill.minimumPaymentAmount ?? null,
+    currencyCode: bill.totalAmountCurrencyCode ?? 'BRL',
+    financeCharges: (bill.financeCharges ?? [])
+      .filter((charge) => charge.amount != null && charge.amount !== 0)
+      .map((charge) => ({ type: charge.type ?? 'OTHER', amount: charge.amount ?? 0 })),
+  };
+}
+
+export function parseBill(accountId: string, raw: unknown): IProviderBill {
+  return toProviderBill(accountId, billSchema.parse(raw));
 }

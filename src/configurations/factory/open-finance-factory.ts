@@ -11,17 +11,20 @@ import { ReclassifyService } from '@domain/classification/services/reclassify-se
 import { AnnotateMovementService } from '@domain/classification/services/annotate-movement-service';
 import { CategoryService } from '@domain/classification/services/category-service';
 import { RuleService } from '@domain/classification/services/rule-service';
+import { CardService } from '@domain/card/services/card-service';
 import { type IController } from '@application/controllers/i-controller';
 import { ConnectionController } from '@application/controllers/connection-controller';
 import { MovementController } from '@application/controllers/movement-controller';
 import { AccountController } from '@application/controllers/account-controller';
 import { CategoryController } from '@application/controllers/category-controller';
 import { RuleController } from '@application/controllers/rule-controller';
+import { CardController } from '@application/controllers/card-controller';
 import { ConnectionRepository } from '@infrastructure/database/repositories/connection-repository';
 import { AccountRepository } from '@infrastructure/database/repositories/account-repository';
 import { MovementRepository } from '@infrastructure/database/repositories/movement-repository';
 import { CategoryRepository } from '@infrastructure/database/repositories/category-repository';
 import { RuleRepository } from '@infrastructure/database/repositories/rule-repository';
+import { BillRepository } from '@infrastructure/database/repositories/bill-repository';
 import { PluggyProvider } from '@infrastructure/open-finance/pluggy-provider';
 import { FakeOpenFinanceProvider } from '@infrastructure/open-finance/fake-open-finance-provider';
 import { loadSandboxFixture } from '@infrastructure/open-finance/sandbox-fixture';
@@ -49,7 +52,7 @@ export function createDefaultOpenFinanceProvider(): IOpenFinanceProvider {
 }
 
 /**
- * Conexões, contas, extrato e classificação: os módulos que dividem os mesmos
+ * Conexões, contas, extrato, classificação, cartões e faturas: os módulos que dividem os mesmos
  * repositórios e o mesmo reclassificador.
  */
 export function createOpenFinanceModule(deps: {
@@ -62,6 +65,7 @@ export function createOpenFinanceModule(deps: {
   const movementRepository = new MovementRepository();
   const categoryRepository = new CategoryRepository();
   const ruleRepository = new RuleRepository();
+  const billRepository = new BillRepository();
 
   // Um só: é ele que põe as reclassificações em fila.
   const reclassifyService = new ReclassifyService({
@@ -78,8 +82,11 @@ export function createOpenFinanceModule(deps: {
     connectionRepository,
     accountRepository,
     movementRepository,
+    billRepository,
     reclassifyService,
   });
+
+  const accountService = new AccountService({ accountRepository, connectionRepository });
 
   return [
     new ConnectionController({
@@ -94,7 +101,7 @@ export function createOpenFinanceModule(deps: {
       authMiddleware,
     }),
     new AccountController({
-      accountService: new AccountService({ accountRepository, connectionRepository }),
+      accountService,
       authMiddleware,
     }),
     new MovementController({
@@ -119,6 +126,10 @@ export function createOpenFinanceModule(deps: {
     }),
     new RuleController({
       ruleService: new RuleService({ ruleRepository, reclassifyService }),
+      authMiddleware,
+    }),
+    new CardController({
+      cardService: new CardService({ accountService, billRepository, movementRepository }),
       authMiddleware,
     }),
   ];

@@ -388,4 +388,80 @@ describe('PluggyProvider', () => {
       );
     });
   });
+
+  describe('listBills', () => {
+    const bill = (id: string, extra: object = {}) => ({
+      id,
+      dueDate: '2026-12-04T00:00:00.000Z',
+      billClosingDate: '2026-11-27T00:00:00.000Z',
+      totalAmount: 1619.6,
+      totalAmountCurrencyCode: 'BRL',
+      minimumPaymentAmount: 243.77,
+      financeCharges: [
+        { id: 'c-1', type: 'IOF', amount: 5.04, currencyCode: 'BRL' },
+        { id: 'c-2', type: 'LATE_PAYMENT_FEE', amount: 0, currencyCode: 'BRL' },
+      ],
+      payments: [{ id: 'p-1', amount: 1619.6, paymentDate: '2026-12-01T00:00:00.000Z' }],
+      ...extra,
+    });
+
+    it('segue as páginas e devolve as faturas com datas civis, sem os pagamentos', async () => {
+      const fake = fakePluggy({
+        '/bills': (call) =>
+          call.path.includes('page=1')
+            ? json(200, { results: [bill('b-1')], totalPages: 2 })
+            : json(200, { results: [bill('b-2', { billClosingDate: null })], totalPages: 2 }),
+      });
+
+      const bills = await provider(fake).listBills('acc-9');
+
+      expect(fake.calls.filter((c) => c.path.startsWith('/bills')).map((c) => c.path)).toEqual([
+        '/bills?accountId=acc-9&page=1',
+        '/bills?accountId=acc-9&page=2',
+      ]);
+      expect(bills[0]).toEqual({
+        id: 'b-1',
+        accountId: 'acc-9',
+        dueDate: '2026-12-04',
+        closeDate: '2026-11-27',
+        totalAmount: 1619.6,
+        minimumPaymentAmount: 243.77,
+        currencyCode: 'BRL',
+        financeCharges: [{ type: 'IOF', amount: 5.04 }],
+      });
+      expect(bills[1]?.closeDate).toBeNull();
+    });
+
+    it('sem totalPages, para na primeira página', async () => {
+      const fake = fakePluggy({
+        '/bills': () =>
+          json(200, {
+            results: [
+              bill('b-1', {
+                totalAmountCurrencyCode: null,
+                minimumPaymentAmount: null,
+                financeCharges: [{ type: null, amount: 1 }],
+              }),
+            ],
+          }),
+      });
+
+      const [only] = await provider(fake).listBills('acc-9');
+
+      expect(fake.calls.filter((c) => c.path.startsWith('/bills'))).toHaveLength(1);
+      expect(only).toMatchObject({
+        currencyCode: 'BRL',
+        minimumPaymentAmount: null,
+        financeCharges: [{ type: 'OTHER', amount: 1 }],
+      });
+    });
+
+    it('fatura fora do formato vira erro de provedor', async () => {
+      const fake = fakePluggy({ '/bills': () => json(200, { results: [{ id: 'b-1' }] }) });
+
+      await expect(provider(fake).listBills('acc-9')).rejects.toBeInstanceOf(
+        ProviderUnavailableError,
+      );
+    });
+  });
 });

@@ -82,6 +82,8 @@ export interface IMovementRepository {
   existingIds(ids: readonly string[]): Promise<readonly string[]>;
   /** Todos os movimentos não apagados: é o que o reclassificador lê. */
   listActive(): Promise<readonly IMovement[]>;
+  /** Os movimentos não apagados de uma conta: é o que monta as faturas de um cartão. */
+  listActiveByAccount(accountId: string): Promise<readonly IMovement[]>;
   saveAnnotations(updates: readonly IAnnotationUpdate[]): Promise<void>;
   setManual(ids: readonly string[], patch: IManualPatch): Promise<void>;
   createManual(movement: INewManualMovement, now: Date): Promise<IMovement>;
