@@ -12,6 +12,7 @@ import { type IMovementRepository } from '@domain/movement/repository/i-movement
 import { cardAmountConventionOf } from '@domain/movement/entity/movement';
 import { mapProviderTransaction } from '@domain/movement/services/map-provider-transaction';
 import { mapProviderAccount } from './map-provider-account';
+import { planItemRead } from './plan-item-read';
 
 /**
  * Quantos dias para trás cada sync relê, para pegar o que mudou sem ser novo:
@@ -37,6 +38,8 @@ export interface ISyncSummary {
   readonly updated: number;
   readonly restored: number;
   readonly deleted: number;
+  /** O que o usuário precisa saber deste sync (produto não lido, banco pedindo autorização). */
+  readonly notice: string | null;
 }
 
 export interface ISyncConnectionDeps {
@@ -92,20 +95,31 @@ export class SyncConnectionService {
   private async sync(connection: IConnection, now: Date): Promise<ISyncSummary> {
     const { provider, connectionRepository, accountRepository } = this.deps;
     const item = await provider.getItem(connection.itemId);
-    const providerAccounts = await provider.listAccounts(connection.itemId);
+    const plan = planItemRead(item);
+    const totals = { accounts: 0, created: 0, updated: 0, restored: 0, deleted: 0 };
 
-    const totals = {
-      accounts: providerAccounts.length,
-      created: 0,
-      updated: 0,
-      restored: 0,
-      deleted: 0,
-    };
+    if (!plan.read) {
+      await connectionRepository.finishSync(connection.id, item, {
+        now,
+        readData: false,
+        notice: plan.notice,
+      });
+      return { ...totals, notice: plan.notice };
+    }
+
+    const providerAccounts = await provider.listAccounts(connection.itemId);
     for (const providerAccount of providerAccounts) {
+      const accountIsFresh =
+        providerAccount.type === 'CREDIT' ? plan.creditCards : plan.bankAccounts;
+      if (!accountIsFresh) continue;
+
       const account = await accountRepository.upsert(
         connection.id,
         mapProviderAccount(providerAccount, item.connector),
       );
+      totals.accounts += 1;
+      if (!plan.transactions) continue;
+
       const result = await this.syncTransactions(connection, account, item.connector, now);
       totals.created += result.created;
       totals.updated += result.updated;
@@ -113,8 +127,12 @@ export class SyncConnectionService {
       totals.deleted += result.deleted;
     }
 
-    await connectionRepository.finishSync(connection.id, item, now);
-    return totals;
+    await connectionRepository.finishSync(connection.id, item, {
+      now,
+      readData: true,
+      notice: plan.notice,
+    });
+    return { ...totals, notice: plan.notice };
   }
 
   private async syncTransactions(
@@ -122,7 +140,7 @@ export class SyncConnectionService {
     account: IAccount,
     connector: IConnection['connector'],
     now: Date,
-  ): Promise<Omit<ISyncSummary, 'accounts'>> {
+  ): Promise<Omit<ISyncSummary, 'accounts' | 'notice'>> {
     const { provider, accountRepository, movementRepository } = this.deps;
     const isFirstSync = account.transactionsCursor === null;
     const reconcileFrom = addDays(toCivilDate(now), -RECONCILE_DAYS);
@@ -152,12 +170,18 @@ export class SyncConnectionService {
     const recentIds = transactions
       .filter((t) => toCivilDate(t.date) > reconcileFrom)
       .map((t) => t.id);
-    const deleted = await movementRepository.softDeleteMissing(
-      account.id,
-      isFirstSync ? '0000-00-00' : reconcileFrom,
-      isFirstSync ? transactions.map((t) => t.id) : recentIds,
-      now,
-    );
+    // Uma conferência vazia não prova deleção nenhuma: é o que a Pluggy
+    // devolve quando perde o acesso ao banco. Apagar 60 dias de extrato por
+    // causa disso seria pior do que deixar um lançamento apagado à vista.
+    const deleted =
+      !isFirstSync && recent.length === 0
+        ? 0
+        : await movementRepository.softDeleteMissing(
+            account.id,
+            isFirstSync ? '0000-00-00' : reconcileFrom,
+            isFirstSync ? transactions.map((t) => t.id) : recentIds,
+            now,
+          );
 
     const newest = transactions.reduce<Date | null>(
       (max, t) => (max === null || t.createdAt > max ? t.createdAt : max),

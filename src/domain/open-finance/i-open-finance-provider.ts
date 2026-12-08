@@ -15,6 +15,17 @@ export interface IProviderConnector {
   readonly isSandbox: boolean;
 }
 
+/**
+ * Com `executionStatus = PARTIAL_SUCCESS`, quais produtos a Pluggy conseguiu
+ * atualizar. `false` = aquele produto não foi coletado desta vez e não deve
+ * ser lido; `null` = a Pluggy não informou.
+ */
+export interface IProviderProductsUpdated {
+  readonly accounts: boolean | null;
+  readonly creditCards: boolean | null;
+  readonly transactions: boolean | null;
+}
+
 export interface IProviderItem {
   readonly id: string;
   /** `UPDATED`, `UPDATING`, `LOGIN_ERROR`, `OUTDATED`, `WAITING_USER_INPUT`… */
@@ -22,6 +33,7 @@ export interface IProviderItem {
   readonly executionStatus: string | null;
   readonly consentExpiresAt: Date | null;
   readonly lastUpdatedAt: Date | null;
+  readonly productsUpdated: IProviderProductsUpdated;
   readonly connector: IProviderConnector;
 }
 

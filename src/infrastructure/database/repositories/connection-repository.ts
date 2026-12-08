@@ -96,10 +96,21 @@ export class ConnectionRepository implements IConnectionRepository {
     return record ? toConnection(record) : null;
   }
 
-  async finishSync(id: string, item: IProviderItem, now: Date): Promise<IConnection> {
+  async finishSync(
+    id: string,
+    item: IProviderItem,
+    outcome: { readonly now: Date; readonly readData: boolean; readonly notice: string | null },
+  ): Promise<IConnection> {
     const record = await ConnectionModel.findByIdAndUpdate(
       id,
-      { $set: { ...itemFields(item), lastSyncAt: now, lastSyncError: null, syncStartedAt: null } },
+      {
+        $set: {
+          ...itemFields(item),
+          ...(outcome.readData ? { lastSyncAt: outcome.now } : {}),
+          lastSyncError: outcome.notice,
+          syncStartedAt: null,
+        },
+      },
       { new: true },
     ).lean<IConnectionRecord>();
     if (!record) throw new Error(`Conexão ${id} sumiu durante o sync`);

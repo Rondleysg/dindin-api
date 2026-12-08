@@ -28,12 +28,17 @@ const connectorSchema = z.object({
   isSandbox: z.boolean().nullish(),
 });
 
+const productDetail = z.object({ isUpdated: z.boolean().nullish() }).nullish();
+
 const itemSchema = z.object({
   id: text,
   status: text,
   executionStatus: z.string().nullish(),
   consentExpiresAt: instant.nullish(),
   lastUpdatedAt: instant.nullish(),
+  statusDetail: z
+    .object({ accounts: productDetail, creditCards: productDetail, transactions: productDetail })
+    .nullish(),
   connector: connectorSchema,
 });
 
@@ -100,6 +105,11 @@ export function parseItem(raw: unknown): IProviderItem {
     executionStatus: item.executionStatus ?? null,
     consentExpiresAt: item.consentExpiresAt ?? null,
     lastUpdatedAt: item.lastUpdatedAt ?? null,
+    productsUpdated: {
+      accounts: item.statusDetail?.accounts?.isUpdated ?? null,
+      creditCards: item.statusDetail?.creditCards?.isUpdated ?? null,
+      transactions: item.statusDetail?.transactions?.isUpdated ?? null,
+    },
     connector: {
       id: item.connector.id,
       name: item.connector.name,

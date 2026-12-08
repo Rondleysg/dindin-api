@@ -12,8 +12,16 @@ export interface IConnectionRepository {
    * e é tomado. `null` se outro sync está em andamento.
    */
   acquireSyncLock(id: string, now: Date, staleBefore: Date): Promise<IConnection | null>;
-  /** Grava o estado do item e solta o lock. */
-  finishSync(id: string, item: IProviderItem, now: Date): Promise<IConnection>;
+  /**
+   * Grava o estado do item e solta o lock. `readData` diz se houve leitura de
+   * contas e lançamentos (só então `lastSyncAt` avança). `notice` fica em
+   * `lastSyncError`: o que o usuário precisa saber deste sync, ou `null`.
+   */
+  finishSync(
+    id: string,
+    item: IProviderItem,
+    outcome: { readonly now: Date; readonly readData: boolean; readonly notice: string | null },
+  ): Promise<IConnection>;
   /** Registra a falha e solta o lock. */
   failSync(id: string, message: string): Promise<void>;
 }

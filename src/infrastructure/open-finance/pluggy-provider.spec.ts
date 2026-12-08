@@ -187,6 +187,7 @@ describe('PluggyProvider', () => {
         executionStatus: 'SUCCESS',
         consentExpiresAt: new Date('2027-12-01T00:00:00.000Z'),
         lastUpdatedAt: new Date('2026-12-07T10:00:00.000Z'),
+        productsUpdated: { accounts: null, creditCards: null, transactions: null },
         connector: {
           id: 601,
           name: 'Banco OF',
@@ -195,6 +196,27 @@ describe('PluggyProvider', () => {
           isOpenFinance: true,
           isSandbox: false,
         },
+      });
+    });
+
+    it('lê de statusDetail quais produtos foram atualizados', async () => {
+      const partial = {
+        ...ITEM,
+        executionStatus: 'PARTIAL_SUCCESS',
+        statusDetail: {
+          accounts: { isUpdated: true, warnings: [] },
+          transactions: { isUpdated: false, warnings: [{ code: 'x' }] },
+          investments: null,
+        },
+      };
+      const fake = fakePluggy({ [`/items/${ITEM_ID}`]: () => json(200, partial) });
+
+      const item = await provider(fake).getItem(ITEM_ID);
+
+      expect(item.productsUpdated).toEqual({
+        accounts: true,
+        creditCards: null,
+        transactions: false,
       });
     });
 

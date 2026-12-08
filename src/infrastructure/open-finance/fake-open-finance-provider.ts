@@ -39,6 +39,12 @@ export class FakeOpenFinanceProvider implements IOpenFinanceProvider {
     for (const transaction of data.transactions) this.upsertTransaction(transaction);
   }
 
+  /** Muda o estado do item, como a Pluggy faz entre dois syncs (ex.: `LOGIN_ERROR`). */
+  updateItem(itemId: string, patch: Partial<IProviderItem>): void {
+    const item = this.items.get(itemId);
+    if (item) this.items.set(itemId, { ...item, ...patch });
+  }
+
   upsertTransaction(transaction: IProviderTransaction): void {
     this.transactions.set(transaction.id, transaction);
   }

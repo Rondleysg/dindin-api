@@ -185,6 +185,7 @@ describe('conexões e sync', () => {
         updated: 0,
         restored: 0,
         deleted: 0,
+        notice: null,
       });
       expect(await movements()).toEqual(before);
       expect(await MovementModel.countDocuments()).toBe(SANDBOX.transactionCount);
@@ -271,6 +272,76 @@ describe('conexões e sync', () => {
       expect(await MovementModel.countDocuments({ deletedAt: null })).toBe(
         SANDBOX.transactionCount + 1,
       );
+    });
+
+    it.each(['LOGIN_ERROR', 'OUTDATED', 'WAITING_USER_INPUT', 'UPDATING'])(
+      'com o item em %s, não lê nada e não apaga nada',
+      async (status) => {
+        const id = await connected();
+        const before = await movements();
+        const { lastSyncAt } = (await ConnectionModel.findById(id).lean()) ?? {};
+        provider.updateItem(SANDBOX.itemId, { status });
+        // Com o consentimento vencido, a Pluggy devolve listas vazias.
+        jest.spyOn(provider, 'listTransactions').mockResolvedValue([]);
+        const listAccounts = jest.spyOn(provider, 'listAccounts');
+
+        const response = await sync(id);
+
+        expect(response.status).toBe(200);
+        expect(response.body.summary).toMatchObject({ accounts: 0, deleted: 0 });
+        expect(response.body.summary.notice).toEqual(expect.any(String));
+        expect(response.body.connection).toMatchObject({
+          status,
+          lastSyncError: response.body.summary.notice,
+          lastSyncAt: lastSyncAt?.toISOString(),
+          isSyncing: false,
+        });
+        expect(listAccounts).not.toHaveBeenCalled();
+        expect(await movements()).toEqual(before);
+      },
+    );
+
+    it('PARTIAL_SUCCESS sem lançamentos atualizados lê só as contas', async () => {
+      const id = await connected();
+      provider.updateItem(SANDBOX.itemId, {
+        executionStatus: 'PARTIAL_SUCCESS',
+        productsUpdated: { accounts: true, creditCards: true, transactions: false },
+      });
+      provider.calls.length = 0;
+
+      const response = await sync(id);
+
+      expect(response.body.summary).toMatchObject({ accounts: 2, created: 0 });
+      expect(response.body.summary.notice).toMatch(/os lançamentos/);
+      expect(provider.calls).toEqual([]);
+      expect(response.body.connection.lastSyncError).toMatch(/os lançamentos/);
+    });
+
+    it('PARTIAL_SUCCESS sem cartões atualizados não toca no cartão', async () => {
+      const id = await connected();
+      provider.updateItem(SANDBOX.itemId, {
+        executionStatus: 'PARTIAL_SUCCESS',
+        productsUpdated: { accounts: true, creditCards: false, transactions: true },
+      });
+      provider.calls.length = 0;
+
+      const response = await sync(id);
+
+      expect(response.body.summary.accounts).toBe(1);
+      expect(provider.calls.every((call) => call.accountId === SANDBOX.checkingId)).toBe(true);
+    });
+
+    it('uma conferência que volta vazia não apaga o extrato', async () => {
+      const id = await connected();
+      const recent = providerTransaction();
+      provider.upsertTransaction(recent);
+      await sync(id);
+      jest.spyOn(provider, 'listTransactions').mockResolvedValue([]);
+
+      const response = await sync(id);
+
+      expect(response.body.summary.deleted).toBe(0);
+      expect(await MovementModel.countDocuments({ deletedAt: { $ne: null } })).toBe(0);
     });
 
     it('um sync em andamento bloqueia outro com 409', async () => {
