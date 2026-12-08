@@ -177,6 +177,9 @@ export class CardService {
       for (const i of purchase.installments) purchaseOf.set(i.movementId, purchase);
     }
     const splits = await this.splitsOf(card.id);
+    const views = new Map(
+      result.purchases.map((p) => [p.key, purchaseViewOf(p, result.cycles, splits.get(p.key))]),
+    );
     const byId = new Map(movements.map((m) => [m.id, m]));
     const items: IBillItemView[] = [
       ...cycle.movementIds
@@ -184,11 +187,19 @@ export class CardService {
         .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id))
         .map((movement) => {
           const key = purchaseOf.get(movement.id)?.key ?? null;
+          const view = key ? views.get(key) : undefined;
           return {
             kind: 'MOVEMENT' as const,
             movement: toMovementView(
               movement,
-              key ? purchaseSplitView(splits.get(key)) : movementSplitOf(movement),
+              view ? view.split : movementSplitOf(movement),
+              view
+                ? {
+                    key: view.key,
+                    totalInstallments: view.totalInstallments,
+                    estimatedTotalCents: view.estimatedTotalCents,
+                  }
+                : null,
             ),
             purchaseKey: key,
           };
@@ -208,9 +219,7 @@ export class CardService {
       previousMonth: cycles[index - 1]?.month ?? null,
       nextMonth: cycles[index + 1]?.month ?? null,
       items,
-      purchases: result.purchases
-        .filter((p) => keys.has(p.key))
-        .map((p) => purchaseViewOf(p, result.cycles, splits.get(p.key))),
+      purchases: result.purchases.filter((p) => keys.has(p.key)).map((p) => views.get(p.key)!),
     };
   }
 

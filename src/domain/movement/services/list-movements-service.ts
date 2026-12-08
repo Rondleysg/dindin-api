@@ -1,5 +1,6 @@
 import {
   type IMovement,
+  type IMovementPurchaseView,
   type IMovementView,
   movementSplitOf,
   toMovementView,
@@ -35,11 +36,16 @@ export class ListMovementsService {
   async execute(input: IListMovementsInput): Promise<IMovementListView> {
     const { page, pageSize, ...filter } = input;
     const result = await this.deps.movementRepository.list(filter, { page, pageSize });
-    const splits = await this.purchaseSplits(result.items);
+    const purchases = await this.purchasesOf(result.items);
     return {
-      items: result.items.map((movement) =>
-        toMovementView(movement, splits.get(movement.id) ?? movementSplitOf(movement)),
-      ),
+      items: result.items.map((movement) => {
+        const purchase = purchases.get(movement.id);
+        return toMovementView(
+          movement,
+          purchase ? purchase.split : movementSplitOf(movement),
+          purchase?.summary ?? null,
+        );
+      }),
       page,
       pageSize,
       total: result.total,
@@ -47,11 +53,13 @@ export class ListMovementsService {
   }
 
   /**
-   * O rateio da compra de cada parcela da página. Só monta o calendário dos
-   * cartões que têm parcela na página.
+   * A compra de cada parcela da página, com o rateio dela. Só monta o
+   * calendário dos cartões que têm parcela na página.
    */
-  private async purchaseSplits(items: readonly IMovement[]): Promise<Map<string, ISplitView>> {
-    const splits = new Map<string, ISplitView>();
+  private async purchasesOf(
+    items: readonly IMovement[],
+  ): Promise<Map<string, { summary: IMovementPurchaseView; split: ISplitView | null }>> {
+    const result = new Map<string, { summary: IMovementPurchaseView; split: ISplitView | null }>();
     const cardIds = new Set(items.filter((m) => m.installment).map((m) => m.accountId));
     for (const cardId of cardIds) {
       const schedule = await this.deps.cardService.scheduleOf(cardId);
@@ -59,10 +67,18 @@ export class ListMovementsService {
       const purchases = new Map(schedule.purchases.map((p) => [p.key, p]));
       for (const movement of items) {
         const key = schedule.purchaseKeyOf.get(movement.id);
-        const split = key ? purchases.get(key)?.split : null;
-        if (split) splits.set(movement.id, split);
+        const purchase = key ? purchases.get(key) : undefined;
+        if (!purchase) continue;
+        result.set(movement.id, {
+          summary: {
+            key: purchase.key,
+            totalInstallments: purchase.totalInstallments,
+            estimatedTotalCents: purchase.estimatedTotalCents,
+          },
+          split: purchase.split,
+        });
       }
     }
-    return splits;
+    return result;
   }
 }

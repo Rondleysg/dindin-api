@@ -130,6 +130,15 @@ export interface IMovementView {
   readonly annotation: IAnnotationView;
   /** O rateio que vale para este movimento: o dele, ou o da compra de que ele é parcela. */
   readonly split: ISplitView | null;
+  /** A compra de que ele é parcela: o rateio dela soma o total estimado. */
+  readonly purchase: IMovementPurchaseView | null;
+}
+
+export interface IMovementPurchaseView {
+  readonly key: string;
+  readonly totalInstallments: number;
+  /** No sinal do lançamento. */
+  readonly estimatedTotalCents: number;
 }
 
 /** O rateio do próprio movimento, sem olhar a compra. */
@@ -141,11 +150,12 @@ export function movementSplitOf(movement: Pick<IMovement, 'manual'>): ISplitView
 
 /**
  * `split` é o rateio que vale, quando quem chama já sabe (o de uma compra);
- * sem ele, o do próprio movimento.
+ * sem ele, o do próprio movimento. `purchase`, a compra de que ele é parcela.
  */
 export function toMovementView(
   movement: IMovement,
   split: ISplitView | null = movementSplitOf(movement),
+  purchase: IMovementPurchaseView | null = null,
 ): IMovementView {
   return {
     id: movement.id,
@@ -161,6 +171,7 @@ export function toMovementView(
     isManual: isManualMovement(movement),
     annotation: toAnnotationView(movement.annotation ?? defaultAnnotation(movement.amountCents)),
     split,
+    purchase,
   };
 }
 

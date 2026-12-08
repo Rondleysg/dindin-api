@@ -52,6 +52,7 @@ interface IMovementBody {
   amountCents: number;
   annotation: { classification: string; personId: string | null; personSource: string | null };
   split: { scope: string; purchaseKey: string | null; shares: unknown[] } | null;
+  purchase: { key: string; totalInstallments: number; estimatedTotalCents: number } | null;
 }
 
 const ready = { isDatabaseReady: () => true };
@@ -289,7 +290,12 @@ describe('pessoas e rateio', () => {
       expect(schedule[1]!.dueDate).toBe(addMonths(LAST_DUE, 2));
       expect(withSplit.balance).toMatchObject({ dueCents: 0, upcomingCents: 15_000 });
       expect(await openBillTotal()).toBe(billBefore);
-      expect((await movementBy('LOJA DE TV 1/3')).split?.scope).toBe('PURCHASE');
+      const inStatement = await movementBy('LOJA DE TV 1/3');
+      expect(inStatement.split?.scope).toBe('PURCHASE');
+      expect(inStatement.purchase).toMatchObject({
+        totalInstallments: 3,
+        estimatedTotalCents: -30_000,
+      });
       const bill = await api.get(`/api/cards/${await cardId()}/bills/${OPEN_MONTH}`);
       const purchase = (bill.body as { purchases: { split: { shares: unknown[] } | null }[] })
         .purchases[0]!;
