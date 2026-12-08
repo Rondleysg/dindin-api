@@ -8,21 +8,22 @@ Não abra issue pública. Use o **Report a vulnerability** da aba Security do re
 
 ## O modelo
 
-- **Um usuário só.** Não há cadastro nem `userId` nas coleções: a conta protege o acesso, não separa dados. Isso elimina IDOR por construção.
+- **Um usuário só.** Não há cadastro aberto nem `userId` nas coleções. A única conta nasce no primeiro acesso, e um índice único no Mongo impede uma segunda, mesmo com dois pedidos ao mesmo tempo. A conta protege o acesso, não separa dados. Isso elimina IDOR por construção.
 - **Sem webhook e sem URL pública obrigatória.** A API só faz chamadas de saída para a Pluggy. Pode rodar só na rede local.
 - **Só leitura no Open Finance.** O Dindin lê contas, lançamentos e faturas. Não inicia pagamento nem transferência.
 
 ## Autenticação
 
-| Item                | Como                                                                                                                  |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Senha               | argon2id. Mínimo de 12 caracteres, criada por `npm run user:create`, sem eco no terminal                              |
-| Access token        | JWT HS256 de 15 min, só na memória do front                                                                           |
-| Refresh token       | Opaco, rotativo, em cookie `httpOnly`, `SameSite=Strict`, `Secure` em produção, `path=/api/auth`. No banco, só o hash |
-| Reuso de refresh    | Um refresh já usado encerra todas as sessões                                                                          |
-| Força bruta         | 10 logins errados por IP a cada 15 min; 5 tentativas de exclusão com senha errada                                     |
-| E-mail desconhecido | Mesma mensagem e mesmo tempo de resposta da senha errada                                                              |
-| Ação destrutiva     | Excluir a conta pede a senha de novo e a frase `EXCLUIR TUDO`                                                         |
+| Item                | Como                                                                                                                                       |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Senha               | argon2id. Mínimo de 12 caracteres, criada na tela de primeiro acesso ou por `npm run user:create`                                          |
+| Primeiro acesso     | `POST /api/auth/setup` só funciona sem conta; com ela, 409. Quem chega primeiro fica com a conta: ver [DEPLOY.md](DEPLOY.md#criar-a-conta) |
+| Access token        | JWT HS256 de 15 min, só na memória do front                                                                                                |
+| Refresh token       | Opaco, rotativo, em cookie `httpOnly`, `SameSite=Strict`, `Secure` em produção, `path=/api/auth`. No banco, só o hash                      |
+| Reuso de refresh    | Um refresh já usado encerra todas as sessões                                                                                               |
+| Força bruta         | 10 logins errados por IP a cada 15 min; 5 tentativas de exclusão com senha errada                                                          |
+| E-mail desconhecido | Mesma mensagem e mesmo tempo de resposta da senha errada                                                                                   |
+| Ação destrutiva     | Excluir a conta pede a senha de novo e a frase `EXCLUIR TUDO`                                                                              |
 
 ## Dados
 
@@ -44,11 +45,11 @@ Não abra issue pública. Use o **Report a vulnerability** da aba Security do re
 
 Todos no `.env`, validado por Zod no boot (configuração errada derruba o processo). O `.env` não é versionado.
 
-| Segredo                | Validade     | Rotação                                                                              |
-| ---------------------- | ------------ | ------------------------------------------------------------------------------------ |
-| `JWT_ACCESS_SECRET`    | Sem prazo    | Trocar encerra todos os access tokens; os refresh continuam                          |
-| `PLUGGY_CLIENT_SECRET` | **180 dias** | Ver [DEPLOY.md](DEPLOY.md#rotacionar-o-clientsecret-da-pluggy)                       |
-| Senha do usuário       | Sem prazo    | `npm run user:create` só cria; para trocar, apague o usuário no Mongo e crie de novo |
+| Segredo                | Validade     | Rotação                                                                            |
+| ---------------------- | ------------ | ---------------------------------------------------------------------------------- |
+| `JWT_ACCESS_SECRET`    | Sem prazo    | Trocar encerra todos os access tokens; os refresh continuam                        |
+| `PLUGGY_CLIENT_SECRET` | **180 dias** | Ver [DEPLOY.md](DEPLOY.md#rotacionar-o-clientsecret-da-pluggy)                     |
+| Senha do usuário       | Sem prazo    | Para trocar, apague o usuário no Mongo e crie de novo pela tela de primeiro acesso |
 
 ## Fora do escopo
 

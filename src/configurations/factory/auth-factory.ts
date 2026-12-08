@@ -3,6 +3,8 @@ import { env, isProduction } from '@configurations/env/env';
 import { AuthController } from '@application/controllers/auth-controller';
 import { createAuthMiddleware } from '@application/middlewares/auth-middleware';
 import { LoginService } from '@domain/auth/services/login-service';
+import { CreateOwnerService } from '@domain/auth/services/create-owner-service';
+import { SetupService } from '@domain/auth/services/setup-service';
 import { RefreshSessionService } from '@domain/auth/services/refresh-session-service';
 import { LogoutService } from '@domain/auth/services/logout-service';
 import { GetCurrentUserService } from '@domain/auth/services/get-current-user-service';
@@ -32,6 +34,7 @@ export function createAuthModule(): IAuthModule {
     refreshTokenTtlDays: env.REFRESH_TOKEN_TTL_DAYS,
   };
   const authMiddleware = createAuthMiddleware(tokenService);
+  const auditRepository = new AuditRepository();
 
   return {
     authMiddleware,
@@ -40,7 +43,13 @@ export function createAuthModule(): IAuthModule {
         ...sessionDeps,
         userRepository,
         passwordHasher,
-        auditRepository: new AuditRepository(),
+        auditRepository,
+      }),
+      setupService: new SetupService({
+        ...sessionDeps,
+        userRepository,
+        createOwnerService: new CreateOwnerService({ userRepository, passwordHasher }),
+        auditRepository,
       }),
       refreshSessionService: new RefreshSessionService({ ...sessionDeps, userRepository }),
       logoutService: new LogoutService({ sessionRepository, tokenService }),

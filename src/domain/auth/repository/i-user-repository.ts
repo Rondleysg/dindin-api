@@ -14,5 +14,6 @@ export interface IUserRepository {
   count(): Promise<number>;
   findByEmail(email: string): Promise<IUser | null>;
   findById(id: string): Promise<IUser | null>;
-  create(params: ICreateUserParams): Promise<IUser>;
+  /** `null` se já existe uma conta: o banco garante que há no máximo uma. */
+  create(params: ICreateUserParams): Promise<IUser | null>;
 }

@@ -17,7 +17,7 @@ docker compose up -d mongo     # Mongo local na porta 27018
 npm run dev                    # http://localhost:3334
 ```
 
-Crie a conta (uma só; a senha é pedida sem eco):
+Crie a conta pela tela, no primeiro acesso, ou pelo terminal (a senha é pedida sem eco):
 
 ```bash
 npm run user:create -- --name "Seu Nome" --email voce@exemplo.com
@@ -81,6 +81,17 @@ A numeração das etapas é única para este repositório e o [dindin-web](https
 | 5 — Pessoas e rateio                   | ✅ Pessoas, rateio do movimento e da compra parcelada, agenda por parcela, recebimentos, data de início  |
 | 6 — Assinaturas, receitas e o mês      | ✅ Recorrências que reconhecem o real e projetam o resto, assinatura prevista na fatura, resumo do mês   |
 | 7 — Endurecimento e uso diário         | ✅ Sync automático a cada 6 h, avisos de conexão, exportação, exclusão total, auditoria, Sentry opcional |
+
+### Depois da etapa 7: primeiro acesso
+
+| Rota                   | O que faz                                                                                     |
+| ---------------------- | --------------------------------------------------------------------------------------------- |
+| `GET /api/auth/setup`  | `{ needsSetup }`: `true` enquanto o Dindin não tem conta. Pública                             |
+| `POST /api/auth/setup` | Nome, e-mail e senha → cria a conta e já devolve a sessão, como o login (201). Com conta, 409 |
+
+- A trava da conta única é o campo `owner: true` com índice único em `users`. A checagem de contagem só recusa cedo; dois pedidos simultâneos passam por ela, e o índice deixa gravar um.
+- O pedido registra `ACCOUNT_CREATED` na auditoria e usa o limite das ações sensíveis (5 erros por IP a cada 15 min).
+- `npm run user:create` continua, para criar a conta sem expor a tela (ver [DEPLOY.md](../DEPLOY.md#criar-a-conta)).
 
 ### O que a etapa 7 entregou
 

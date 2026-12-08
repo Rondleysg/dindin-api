@@ -13,12 +13,7 @@ docker compose --profile full up -d --build
 
 O serviço `api` lê os segredos do `.env`. `MONGO_URI` e `NODE_ENV` vêm do `docker-compose.yml`, que aponta para o Mongo do próprio compose.
 
-A imagem não leva os scripts. Crie o usuário da máquina, contra o Mongo do compose (porta 27018), que é o `MONGO_URI` do `.env.example`:
-
-```bash
-npm ci
-npm run user:create -- --name "Seu Nome" --email voce@exemplo.com
-```
+Depois, [crie a conta](#criar-a-conta).
 
 ### Sem Docker
 
@@ -27,8 +22,22 @@ npm ci && npm run build
 NODE_ENV=production node dist/main.js
 ```
 
+### Criar a conta
+
+Enquanto o Dindin não tem conta, a tela de entrar vira a de criar conta, e **quem abrir primeiro fica com ela**. Depois disso, a tela não aparece mais, e o banco de dados garante que nunca haja uma segunda conta.
+
+Num servidor acessível pela internet, crie a conta logo depois de ligá-lo. Se ele precisar ficar exposto antes, crie a conta pelo terminal, sem passar pela tela:
+
+```bash
+npm ci
+npm run user:create -- --name "Seu Nome" --email voce@exemplo.com
+```
+
+O comando pede a senha sem mostrá-la. Com o Docker, ele usa o Mongo do compose (porta 27018), que é o `MONGO_URI` do `.env.example`.
+
 ### Checklist de produção
 
+- [ ] Conta criada antes de o servidor ficar acessível por outras pessoas ([acima](#criar-a-conta)).
 - [ ] `NODE_ENV=production`: cookies `Secure`, log em JSON.
 - [ ] `JWT_ACCESS_SECRET` novo, com 48 bytes aleatórios (o comando está no `.env.example`).
 - [ ] HTTPS na frente da API (Caddy, nginx, Cloudflare Tunnel). Sem HTTPS, o cookie `Secure` não volta e o login não se mantém.

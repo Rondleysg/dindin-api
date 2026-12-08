@@ -102,28 +102,22 @@ npm run dev
 
 O servidor está pronto quando aparece `Dindin API no ar`. Deixe esse terminal aberto.
 
-### 5. Crie a sua conta
+### 5. Ligue a tela
 
-Em outro terminal, dentro de `dindin-api`, troque o nome e o e-mail pelos seus:
-
-```bash
-npm run user:create -- --name "Seu Nome" --email voce@exemplo.com
-```
-
-O comando pede uma senha, com no mínimo 12 caracteres. Ela não aparece na tela enquanto você digita. O Dindin tem uma conta só, e esta é a sua.
-
-### 6. Ligue a tela
-
-Ainda no segundo terminal:
+Em outro terminal, a partir da pasta onde estão os dois projetos:
 
 ```bash
-cd ../dindin-web
+cd dindin-web
 cp .env.example .env
 npm install
 npm run dev
 ```
 
-Abra [http://localhost:5174](http://localhost:5174) no navegador e entre com o e-mail e a senha do passo 5.
+### 6. Crie a sua conta
+
+Abra [http://localhost:5174](http://localhost:5174) no navegador. No primeiro acesso, a tela pede o seu nome, o seu e-mail e uma senha com pelo menos 12 caracteres. Depois de criar, você já entra.
+
+O Dindin tem uma conta só, e ela é sua: depois que a conta existe, a tela de criar conta não aparece mais.
 
 ### 7. Conecte os seus bancos
 
@@ -163,6 +157,7 @@ da275690-cb5e-454f-ac6d-42f51616121e
 ## Privacidade e segurança
 
 - O Dindin **só lê**: não faz pagamento nem transferência.
+- A conta é criada na primeira vez que alguém abre a tela. Num servidor acessível pela internet, crie a sua assim que ele ligar ([detalhes](DEPLOY.md#criar-a-conta)).
 - Os dados ficam no banco de dados da sua máquina. A Pluggy acessa os bancos que você autorizou, e só eles.
 - O Dindin nunca guarda o número completo da conta nem o documento das pessoas com quem você trocou dinheiro.
 - Em **configurações**, você vê cada acesso à sua conta, baixa tudo o que o Dindin guarda e apaga tudo, inclusive as conexões na Pluggy.
@@ -182,11 +177,10 @@ da275690-cb5e-454f-ac6d-42f51616121e
 
 ### Esqueci a senha
 
-Apague o usuário e crie outro com o passo 5. As conexões e todos os dados continuam, porque não pertencem ao usuário: o Dindin é de uma pessoa só.
+Apague o usuário com o comando abaixo e abra o Dindin: a tela de criar conta volta a aparecer, como no passo 6. As conexões e todos os dados continuam, porque não pertencem ao usuário: o Dindin é de uma pessoa só.
 
 ```bash
 docker exec dindin-mongo mongosh dindin --quiet --eval 'db.users.deleteMany({}); db.sessions.deleteMany({})'
-npm run user:create -- --name "Seu Nome" --email voce@exemplo.com
 ```
 
 ## Para quem quer desenvolver
