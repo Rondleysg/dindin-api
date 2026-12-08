@@ -35,6 +35,7 @@ export function mapProviderAccount(
     type: account.type,
     subtype: account.subtype,
     name: account.marketingName ?? account.name,
+    institutionName: account.type === 'BANK' ? account.name : null,
     numberLast4: last4Digits(account.number),
     balanceCents,
     currencyCode: account.currencyCode,

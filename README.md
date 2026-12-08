@@ -97,9 +97,10 @@ Todas exigem login.
 
 **Como conectar um banco.** Uso pessoal, pelo Meu Pluggy (grátis, até 5 conexões):
 
-1. no Meu Pluggy, autorize o banco pelo Open Finance;
-2. no Dashboard da Pluggy, abra Applications → sua aplicação → Demo → Connected Items e copie o id do item;
-3. cole o id na tela de Conexões do dindin-web.
+1. no **Meu Pluggy** (meu.pluggy.ai), autorize cada banco pelo Open Finance;
+2. no **Dashboard da Pluggy** (dashboard.pluggy.ai), entre com a mesma conta e abra Applications → sua aplicação → Demo. Conecte uma conta pelo conector **MeuPluggy**, não pelo banco nem pelo Sandbox, e escolha o banco. Cada banco vira um item: repita para cada um;
+3. ainda no Demo, clique no item em Connected Items e copie o id;
+4. cole o id na tela de Conexões do dindin-web.
 
 O `GET /v2/items` não funciona no Meu Pluggy, por isso o id é colado à mão. O item é atualizado pela Pluggy a cada 24 h e não aceita atualização manual: "sincronizar" só lê o que a Pluggy já coletou.
 
@@ -146,25 +147,36 @@ npm run pluggy:spike -- --item <itemId>   # lê um item que já existe (ex.: o d
 
 O item de sandbox vira fixture em `test/fixtures/pluggy/sandbox/`, que é commitada e anonimizada. Um banco real vai para `.spike/<itemId>/`, que o git ignora.
 
-**Respostas.** Rodado no Pluggy Bank, que não é Open Finance. O sandbox Open Finance recusou o login (400), e o banco real ainda não foi lido. A coluna do meio é o que a documentação diz.
+**Respostas.** Rodado em 07/12/2026 no Pluggy Bank (sandbox direto) e em bancos reais pelo Meu Pluggy: contas de pagamento, um banco tradicional e uma carteira digital, com vários cartões e um ano de histórico. O que vale para o desenho é a coluna do banco real. Os dados ficaram em `.spike/`, fora do git.
 
-| Pergunta                                        | Pluggy Bank (rodado)                                                                         | Documentação (Open Finance)                                                                                                                                     |
-| ----------------------------------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `purchaseDate` vem?                             | Não (0 de 1 parcela)                                                                         | Documentado como "data original da compra", sem dizer por qual conector vem                                                                                     |
-| As parcelas futuras aparecem?                   | Não: só a 2/6, sem as seguintes                                                              | Sim, como `PENDING`. Uns bancos mandam todas de uma vez; outros, uma por mês                                                                                    |
-| A data da parcela é a da compra ou a da fatura? | Não dá para saber (sem `purchaseDate`)                                                       | Varia por banco: a 1ª tem a data da compra; as seguintes podem vir com a data de lançamento na fatura (`billPostDate`)                                          |
-| Como aparece o pagamento de fatura?             | Na conta: débito "PAGAMENTO FATURA CARTAO VISA", sem `operationType`. No cartão: não aparece | No cartão: `operationType` `PAGAMENTO_FATURA`, criado pela Pluggy a partir da fatura quando o banco não o reporta. Na conta: não há valor próprio (só `CARTAO`) |
-| `paymentData` vem preenchido?                   | Em 1 de 61 lançamentos (um boleto)                                                           | Não diz                                                                                                                                                         |
-| `creditData` traz fechamento e vencimento?      | Sim, completo. Duas faturas, sem `payments`                                                  | Sim. `billId` só vem por Open Finance; `totalAmount`, só pelos conectores diretos                                                                               |
-| Sinal do cartão                                 | Compra negativa, `type` `CREDIT` em tudo                                                     | Compra positiva, pagamento negativo                                                                                                                             |
+| Pergunta                                        | Banco real (Meu Pluggy)                                                                                                                                                                                                                                         | Pluggy Bank (sandbox)                                 |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `purchaseDate` vem?                             | **Sim, em toda parcela**, e nunca em compra à vista                                                                                                                                                                                                             | Não                                                   |
+| As parcelas futuras aparecem?                   | **Depende do banco.** Em parte dos cartões, o banco já lança as parcelas dos próximos meses, como `PENDING` e com data futura. Nos outros, elas aparecem uma por mês                                                                                            | Não                                                   |
+| A data da parcela é a da compra ou a da fatura? | **A 1ª tem a data da compra; as seguintes, em geral, a data da fatura em que caem.** Em cerca de 3 de cada 4 parcelas, `date` ≠ `purchaseDate`                                                                                                                  | Não dá para saber                                     |
+| Como aparece o pagamento de fatura?             | **No cartão:** entrada com `operationType` `PAGAMENTO_FATURA`, em todos os bancos. **Na conta:** não há tipo próprio. Vem como `OUTROS` com "fatura" na descrição (contas de pagamento), `OPERACAO_CREDITO` (carteira digital) ou sem pista (banco tradicional) | Na conta: débito sem `operationType`. No cartão: nada |
+| `paymentData` vem preenchido?                   | **Na conta, em todo lançamento** (nome e documento da contraparte, meio: PIX, TEF, BOLETO, OTHER). No cartão, quase nunca                                                                                                                                       | Em 1 de 61                                            |
+| `creditData` traz fechamento e vencimento?      | **Só o vencimento.** `balanceCloseDate` não veio em nenhum dos 5 cartões. O fechamento está nas faturas (`/bills`, `billClosingDate`), que vêm com `payments`                                                                                                   | Os dois                                               |
+| Sinal do cartão                                 | **Compra positiva (`DEBIT`), pagamento e estorno negativos (`CREDIT`)**, como diz a documentação. Aqui o `type` bate com o sinal                                                                                                                                | Compra negativa e tudo `CREDIT`                       |
+| `operationType` da compra no cartão             | **`PAGAMENTO`** (a compra paga ao lojista), além de `TARIFA`, `ESTORNO` e `OPERACOES_CREDITO_CONTRATADAS_CARTAO`                                                                                                                                                | Ausente                                               |
+| `billId`                                        | Em todo lançamento efetivado; os pendentes ainda não têm fatura                                                                                                                                                                                                 | Em 1                                                  |
+| `totalAmount` da compra parcelada               | Nunca (não vem por Open Finance)                                                                                                                                                                                                                                | Veio                                                  |
 
-O que isso muda no desenho:
+Mais três achados do banco real:
 
-- o sinal do cartão depende do conector, não do `type`;
-- a etapa 4 não pode confiar na data da parcela para agrupar uma compra: agrupa por cartão, descrição, `totalInstallments` e a sequência de `installmentNumber`;
-- a detecção de pagamento de fatura (etapa 3) precisa do `operationType` no cartão e da descrição na conta.
+- **O conector é sempre "MeuPluggy"** (id 200), com `isOpenFinance: false` e `isSandbox: false`, embora os dados venham do Open Finance. O nome do banco está no `name` da conta corrente (a razão social da instituição), e é ele que nomeia a conexão no Dindin.
+- **Cada banco é um item.** Conectar o MeuPluggy no Demo deixa escolher um banco por vez, então cada banco é um item e uma conexão, dentro do limite de 5.
+- **O item não traz `statusDetail`** quando a coleta dá `SUCCESS`.
 
-Para confirmar no banco real, rode `npm run pluggy:spike -- --item <itemId>` com o item do Meu Pluggy e atualize a tabela com o que o `.spike/<itemId>/report.json` mostrar.
+O que isso mudou no código e no plano:
+
+- `PAGAMENTO` no cartão passou a ser compra (`CARD`), não pagamento de fatura. Mapeado errado, ele marcaria quase todo gasto do cartão como pagamento de fatura;
+- a convenção de sinal do cartão (compra positiva fora do sandbox direto) está confirmada;
+- o extrato marca como "futuro" o lançamento com data depois de hoje: são as parcelas que o banco já lançou;
+- **etapa 3:** o pagamento de fatura é fácil de achar no cartão (`PAGAMENTO_FATURA`). Na conta, a detecção precisa parear valor e data com o crédito no cartão, porque a descrição e o tipo variam de banco para banco;
+- **etapa 4:** agrupar parcelas por `purchaseDate` + `totalInstallments` + descrição, nunca pela data da parcela. Projetar parcelas só nos cartões em que o banco não as lança. O fechamento da fatura sai de `/bills`, não de `creditData`.
+
+Para rodar de novo: `npm run pluggy:spike -- --item <itemId>`. O relatório fica em `.spike/<itemId>/report.json`.
 
 ### O que a etapa 1 entregou
 

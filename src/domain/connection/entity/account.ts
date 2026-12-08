@@ -19,6 +19,11 @@ export interface IAccountFacts {
   readonly type: IProviderAccountType;
   readonly subtype: string;
   readonly name: string;
+  /**
+   * Na conta corrente, o nome que o banco dá à conta é o da instituição
+   * ("BANCO EXEMPLO S.A."). É ele que nomeia uma conexão do Meu Pluggy.
+   */
+  readonly institutionName: string | null;
   /** Últimos 4 dígitos, só para a conta ser reconhecível na tela. */
   readonly numberLast4: string | null;
   /** Centavos com o sinal de quem tem a conta: no cartão, a dívida é negativa. */

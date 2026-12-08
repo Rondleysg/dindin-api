@@ -1,0 +1,77 @@
+import { type IAccount } from './account';
+import { type IConnection, toConnectionView } from './connection';
+
+function connection(name: string): IConnection {
+  return {
+    id: 'c-1',
+    itemId: 'item-1',
+    connector: {
+      id: 200,
+      name,
+      imageUrl: null,
+      primaryColor: null,
+      isOpenFinance: false,
+      isSandbox: false,
+    },
+    status: 'UPDATED',
+    executionStatus: 'SUCCESS',
+    consentExpiresAt: new Date('2027-12-01T00:00:00.000Z'),
+    providerUpdatedAt: null,
+    lastSyncAt: null,
+    lastSyncError: null,
+    syncStartedAt: null,
+    createdAt: new Date('2026-12-07T00:00:00.000Z'),
+  };
+}
+
+function account(overrides: Partial<IAccount>): IAccount {
+  return {
+    id: 'a-1',
+    connectionId: 'c-1',
+    providerAccountId: 'p-1',
+    stableKey: 'k',
+    type: 'BANK',
+    subtype: 'CHECKING_ACCOUNT',
+    name: 'Conta',
+    institutionName: null,
+    numberLast4: null,
+    balanceCents: 0,
+    currencyCode: 'BRL',
+    credit: null,
+    transactionsCursor: null,
+    ...overrides,
+  };
+}
+
+describe('toConnectionView', () => {
+  const card = account({ id: 'a-2', type: 'CREDIT', name: 'CARTAO EXEMPLO VISA' });
+  const checking = account({ name: 'BB Conta', institutionName: 'BANCO EXEMPLO S.A.' });
+
+  it('no Meu Pluggy, a conexão leva o nome do banco da conta corrente', () => {
+    expect(toConnectionView(connection('MeuPluggy'), [card, checking]).institution.name).toBe(
+      'BANCO EXEMPLO S.A.',
+    );
+  });
+
+  it('no Meu Pluggy sem conta corrente, usa a primeira conta', () => {
+    expect(toConnectionView(connection('MeuPluggy'), [card]).institution.name).toBe('MeuPluggy');
+    expect(
+      toConnectionView(connection('MeuPluggy'), [{ ...card, institutionName: 'Banco X' }])
+        .institution.name,
+    ).toBe('Banco X');
+  });
+
+  it('sem contas, fica o nome do conector', () => {
+    expect(toConnectionView(connection('MeuPluggy'), []).institution.name).toBe('MeuPluggy');
+  });
+
+  it('num conector direto, o nome é o do conector', () => {
+    expect(toConnectionView(connection('Pluggy Bank'), [checking]).institution.name).toBe(
+      'Pluggy Bank',
+    );
+  });
+
+  it('expõe datas em ISO', () => {
+    expect(toConnectionView(connection('X'), []).consentExpiresAt).toBe('2027-12-01T00:00:00.000Z');
+  });
+});

@@ -17,7 +17,9 @@ const METHOD_BY_OPERATION: Readonly<Record<string, IMovementMethod>> = {
   CONVENIO_ARRECADACAO: 'BOLETO',
   CARTAO: 'CARD',
   PAGAMENTO_FATURA: 'BILL_PAYMENT',
-  PAGAMENTO: 'BILL_PAYMENT',
+  // No cartão, `PAGAMENTO` é a compra paga ao lojista, não o pagamento da
+  // fatura: é o que vem em quase todo lançamento de cartão no banco real.
+  PAGAMENTO: 'CARD',
   PACOTE_TARIFA_SERVICOS: 'FEE',
   TARIFA_SERVICOS_AVULSOS: 'FEE',
   TARIFA: 'FEE',

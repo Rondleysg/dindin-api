@@ -38,6 +38,19 @@ export interface IConnectionView {
   readonly accounts: readonly IAccountView[];
 }
 
+/**
+ * O conector do Meu Pluggy se chama "MeuPluggy" em todo item. O banco de
+ * verdade aparece no nome das contas: a conta corrente traz a instituição
+ * ("BANCO EXEMPLO S.A."); o cartão, o produto.
+ */
+const AGGREGATOR_CONNECTORS = new Set(['MeuPluggy']);
+
+function institutionName(connection: IConnection, accounts: readonly IAccount[]): string {
+  if (!AGGREGATOR_CONNECTORS.has(connection.connector.name)) return connection.connector.name;
+  const bank = accounts.find((account) => account.type === 'BANK') ?? accounts[0];
+  return bank?.institutionName ?? connection.connector.name;
+}
+
 export function toConnectionView(
   connection: IConnection,
   accounts: readonly IAccount[],
@@ -46,7 +59,7 @@ export function toConnectionView(
     id: connection.id,
     itemId: connection.itemId,
     institution: {
-      name: connection.connector.name,
+      name: institutionName(connection, accounts),
       imageUrl: connection.connector.imageUrl,
       primaryColor: connection.connector.primaryColor,
     },
