@@ -5,6 +5,7 @@ import {
   type IUserRepository,
 } from '@domain/auth/repository/i-user-repository';
 import { UserModel } from '@infrastructure/database/models/m-user';
+import { isDuplicateKeyError } from './mongo-errors';
 
 interface IUserRecord {
   _id: { toString(): string };
@@ -26,7 +27,8 @@ function toUser(record: IUserRecord): IUser {
 
 export class UserRepository implements IUserRepository {
   count(): Promise<number> {
-    return UserModel.estimatedDocumentCount();
+    // Exato, não estimado: decide se a tela de primeiro acesso aparece.
+    return UserModel.countDocuments();
   }
 
   async findByEmail(email: string): Promise<IUser | null> {
@@ -40,8 +42,13 @@ export class UserRepository implements IUserRepository {
     return record ? toUser(record) : null;
   }
 
-  async create(params: ICreateUserParams): Promise<IUser> {
-    const created = await UserModel.create(params);
-    return toUser(created.toObject<IUserRecord>());
+  async create(params: ICreateUserParams): Promise<IUser | null> {
+    try {
+      const created = await UserModel.create(params);
+      return toUser(created.toObject<IUserRecord>());
+    } catch (error) {
+      if (isDuplicateKeyError(error)) return null;
+      throw error;
+    }
   }
 }

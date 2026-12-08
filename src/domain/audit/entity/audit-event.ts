@@ -3,6 +3,7 @@
  * quando os dados saíram e quando foram apagados.
  */
 export type IAuditEventType =
+  | 'ACCOUNT_CREATED'
   | 'LOGIN_SUCCEEDED'
   | 'LOGIN_FAILED'
   | 'DATA_EXPORTED'

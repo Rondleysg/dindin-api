@@ -1,7 +1,7 @@
 import { BusinessError } from '@shared/errors';
 import { normalizeEmail } from '@domain/auth/entity/email';
 import { assertAcceptablePassword } from '@domain/auth/entity/password-policy';
-import { toUserView, type IUserView } from '@domain/auth/entity/user';
+import { toUserView, type IUser, type IUserView } from '@domain/auth/entity/user';
 import { type IUserRepository } from '@domain/auth/repository/i-user-repository';
 import { type IPasswordHasher } from './i-password-hasher';
 
@@ -11,15 +11,16 @@ export interface ICreateOwnerInput {
   readonly password: string;
 }
 
-const MAX_NAME_LENGTH = 80;
+export const MAX_NAME_LENGTH = 80;
+export const OWNER_EXISTS_MESSAGE = 'O Dindin já tem uma conta. Ele é de uma pessoa só.';
 
 /**
- * Cria a única conta do Dindin. Não há rota de cadastro: isto roda pelo
- * script `npm run user:create`, uma vez, por quem tem acesso ao servidor.
+ * Cria a única conta do Dindin, pela tela de primeiro acesso ou pelo script
+ * `npm run user:create`.
  *
- * A checagem de "já existe alguém" é a garantia de que o script não vira um
- * jeito de criar uma segunda conta. O índice único de e-mail cobre só a
- * corrida improvável de duas execuções simultâneas com o mesmo e-mail.
+ * A checagem de "já existe alguém" recusa cedo, antes do argon2. Quem garante
+ * a conta única é o índice do banco: dois primeiros acessos ao mesmo tempo
+ * passam pela checagem, mas só um grava.
  */
 export class CreateOwnerService {
   constructor(
@@ -30,8 +31,12 @@ export class CreateOwnerService {
   ) {}
 
   async execute(input: ICreateOwnerInput): Promise<IUserView> {
+    return toUserView(await this.createOwner(input));
+  }
+
+  async createOwner(input: ICreateOwnerInput): Promise<IUser> {
     if ((await this.deps.userRepository.count()) > 0) {
-      throw new BusinessError('O Dindin já tem um usuário. Ele é de uma pessoa só.');
+      throw new BusinessError(OWNER_EXISTS_MESSAGE);
     }
 
     const name = input.name.trim().replace(/\s+/g, ' ');
@@ -46,6 +51,7 @@ export class CreateOwnerService {
       email,
       passwordHash: await this.deps.passwordHasher.hash(input.password),
     });
-    return toUserView(user);
+    if (!user) throw new BusinessError(OWNER_EXISTS_MESSAGE);
+    return user;
   }
 }

@@ -7,13 +7,22 @@ import {
 } from 'express';
 import { type IAuthResult } from '@domain/auth/services/issue-session';
 import { type LoginService } from '@domain/auth/services/login-service';
+import { type SetupService } from '@domain/auth/services/setup-service';
 import { type RefreshSessionService } from '@domain/auth/services/refresh-session-service';
 import { type LogoutService } from '@domain/auth/services/logout-service';
 import { type GetCurrentUserService } from '@domain/auth/services/get-current-user-service';
 import { UnauthorizedError } from '@shared/errors';
 import { validateBody } from '@application/middlewares/validator-middleware';
-import { createLoginRateLimit } from '@application/middlewares/rate-limit';
-import { loginSchema, type ILoginBody } from '@application/schemas/auth-schemas';
+import {
+  createLoginRateLimit,
+  createSensitiveActionRateLimit,
+} from '@application/middlewares/rate-limit';
+import {
+  loginSchema,
+  setupSchema,
+  type ILoginBody,
+  type ISetupBody,
+} from '@application/schemas/auth-schemas';
 import { type IController } from './i-controller';
 import { requestContext } from './request-context';
 
@@ -31,6 +40,7 @@ export function refreshCookieOptions(secure: boolean, expires?: Date): CookieOpt
 
 export interface IAuthControllerDeps {
   readonly loginService: LoginService;
+  readonly setupService: SetupService;
   readonly refreshSessionService: RefreshSessionService;
   readonly logoutService: LogoutService;
   readonly getCurrentUserService: GetCurrentUserService;
@@ -50,6 +60,13 @@ export class AuthController implements IController {
   constructor(private readonly deps: IAuthControllerDeps) {}
 
   initRoutes(router: Router): void {
+    router.get('/auth/setup', this.setupStatus);
+    router.post(
+      '/auth/setup',
+      createSensitiveActionRateLimit(),
+      validateBody(setupSchema),
+      this.setup,
+    );
     router.post('/auth/login', createLoginRateLimit(), validateBody(loginSchema), this.login);
     router.post('/auth/refresh', this.refresh);
     router.post('/auth/logout', this.logout);
@@ -60,13 +77,13 @@ export class AuthController implements IController {
     return refreshCookieOptions(this.deps.secureCookies, expires);
   }
 
-  private respondWithSession(res: Response, result: IAuthResult): void {
+  private respondWithSession(res: Response, result: IAuthResult, status = 200): void {
     res.cookie(
       REFRESH_COOKIE,
       result.refreshToken,
       this.cookieOptions(result.refreshTokenExpiresAt),
     );
-    res.status(200).json({
+    res.status(status).json({
       user: result.user,
       accessToken: result.accessToken.token,
       expiresInSeconds: result.accessToken.expiresInSeconds,
@@ -77,6 +94,20 @@ export class AuthController implements IController {
     const value: unknown = (req.cookies as Record<string, unknown> | undefined)?.[REFRESH_COOKIE];
     return typeof value === 'string' && value.length > 0 ? value : undefined;
   }
+
+  /** Público: a tela de entrar pergunta antes de se desenhar. */
+  private readonly setupStatus = async (_req: Request, res: Response): Promise<void> => {
+    res.status(200).json({ needsSetup: await this.deps.setupService.needsSetup() });
+  };
+
+  private readonly setup = async (req: Request, res: Response): Promise<void> => {
+    const body = req.body as ISetupBody;
+    this.respondWithSession(
+      res,
+      await this.deps.setupService.execute(body, requestContext(req)),
+      201,
+    );
+  };
 
   private readonly login = async (req: Request, res: Response): Promise<void> => {
     const body = req.body as ILoginBody;
