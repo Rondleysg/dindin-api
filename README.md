@@ -78,11 +78,63 @@ A numeração das etapas é única para este repositório e o [dindin-web](https
 | 0 — Fundação                           | ✅ Toolchain, env validado por Zod, hierarquia de erros, logger com `redact`, health/ready, Docker, CI |
 | 1 — Login de um usuário só             | ✅ Login, refresh rotativo em cookie, logout, rota protegida, rate limit                               |
 | 2 — Conexões, contas e extrato         | ✅ Spike da Pluggy, adaptador e provedor falso, sync incremental, extrato unificado                    |
-| 3 — Classificação, categorias e regras | ⏳                                                                                                     |
+| 3 — Classificação, categorias e regras | ✅ Anotação editável, detecção de fatura e transferência, regras, categorias, contas manuais           |
 | 4 — Cartões e faturas                  | ⏳                                                                                                     |
 | 5 — Pessoas e rateio                   | ⏳                                                                                                     |
 | 6 — Assinaturas, receitas e o mês      | ⏳                                                                                                     |
 | 7 — Endurecimento e uso diário         | ⏳                                                                                                     |
+
+### O que a etapa 3 entregou
+
+| Rota                                  | O que faz                                                                                                                                                                             |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PATCH /api/movements/:id/annotation` | `{ classification?, categoryId?, rule? }` → corrige um lançamento. `AUTO` devolve o campo ao automático; `categoryId: null` é "sem categoria". Com `rule`, cria a regra "sempre que…" |
+| `PATCH /api/movements/annotations`    | `{ ids, classification?, categoryId? }` → a mesma correção em até 200 lançamentos                                                                                                     |
+| `GET /api/movements`                  | Ganhou os filtros `review=true` (fila de revisão), `classification` e `categoryId` (`none` = sem categoria). Cada item traz a `annotation`                                            |
+| `POST /api/movements`                 | Lançamento manual `{ accountId, date, amountCents, description, classification?, categoryId? }`, só em conta manual. Soma no saldo dela                                               |
+| `DELETE /api/movements/:id`           | Apaga um lançamento manual e desfaz no saldo. Lançamento do banco não se apaga (409): ignore-o                                                                                        |
+| `GET` · `POST /api/accounts`          | Todas as contas (das conexões e manuais, com o banco de cada uma) · cria uma conta manual `{ name, subtype: CASH \| BENEFIT \| OTHER, openingBalanceCents }`                          |
+| `GET` · `POST /api/categories`        | As categorias, semeadas na primeira leitura (16 de gasto e 4 de receita) · cria uma. Nome repetido, sem olhar acento nem caixa, é 409                                                 |
+| `PATCH /api/categories/:id`           | Renomeia, recolore, arquiva ou desarquiva. Arquivada some do seletor, não do extrato                                                                                                  |
+| `GET` · `DELETE /api/rules[/:id]`     | As regras, da mais nova para a mais antiga · apaga uma e devolve ao automático o que ela decidia                                                                                      |
+
+**A anotação.** Os fatos do banco não mudam; a anotação mora ao lado e diz como o lançamento conta:
+
+| Classificação       | Conta como                                 | Padrão de    |
+| ------------------- | ------------------------------------------ | ------------ |
+| `EXPENSE`           | gasto                                      | toda saída   |
+| `UNCLASSIFIED`      | nada, até eu classificar (fila de revisão) | toda entrada |
+| `INCOME`            | receita                                    |              |
+| `PERSON_REPAYMENT`  | o que uma pessoa me devolveu (etapa 5)     |              |
+| `CARD_BILL_PAYMENT` | nada: o gasto está nas compras do cartão   |              |
+| `OWN_TRANSFER`      | nada: dinheiro meu mudando de conta        |              |
+| `REFUND`            | estorno                                    |              |
+| `IGNORED`           | nada                                       |              |
+
+Cada campo (classificação e categoria) guarda de onde veio. A precedência, da mais forte para a mais fraca:
+
+1. **a minha correção manual**, que nada sobrescreve;
+2. **a detecção pelos fatos**, que nenhuma regra muda: `PAGAMENTO_FATURA` no cartão, resgate de aplicação e saldo reservado (`OWN_TRANSFER`), folha de pagamento e rendimento (`INCOME`), estorno;
+3. **a regra mais nova que casa**;
+4. **os pares**: o débito na conta de mesmo valor que o pagamento no cartão (`CARD_BILL_PAYMENT`), e a saída de uma conta minha com a entrada de mesmo valor em outra (`OWN_TRANSFER`), com até 3 dias de distância. Os dois lados ficam ligados (`linkedMovementId`);
+5. **a pista fraca**: "fatura" ou "aplicação" na descrição, ou outra entrada no cartão (provável estorno);
+6. **o padrão**: saída é gasto, entrada espera classificação.
+
+Vai para "a revisar" (`needsReview`) a entrada sem classificação e a detecção de baixa confiança: par em dias diferentes, ou pista fraca. Ela sai da fila quando eu confirmo ou corrijo.
+
+**Por que reclassificar tudo.** Depois de cada sync, correção, regra nova e lançamento manual, o `ReclassifyService` recalcula a anotação de todos os lançamentos e grava só a que mudou. Os pares cruzam contas e datas, e recalcular só uma janela quebraria um par na borda. Um ano de uso pessoal são poucos milhares de lançamentos: com os dados reais da etapa 2, o sync inteiro continua abaixo de 1 segundo por conexão. As reclassificações rodam uma de cada vez no processo, então uma regra criada no meio de um sync não se perde.
+
+**A regra.** "Sempre que a descrição (ou a contraparte) contiver X, numa saída (ou entrada) → classificação e/ou categoria." Ela nasce de uma correção. O trecho é comparado sem acento e sem caixa, precisa ter pelo menos 3 letras e precisa aparecer no lançamento corrigido. A direção sai do sinal dele. A regra vale na hora para o que já existe e, depois, a cada sync.
+
+**Conta manual.** Carteira, cartão de benefício, o que não está no Open Finance. O saldo começa no valor de abertura e anda com os lançamentos digitados. Ela entra nos pares: um saque na conta do banco com a entrada de mesmo valor na carteira vira transferência minha.
+
+**Nos dados reais** (um ano de várias contas e cartões):
+
+- quase todo pagamento no cartão achou o débito na conta, no mesmo dia;
+- a grande maioria das transferências entre contas minhas cai no mesmo dia, e o resto em até 3 dias (a revisar);
+- débitos que dizem "fatura" sem o cartão no Dindin vão para a revisão: pode ser um cartão de fora, e aí é gasto.
+
+As entradas sem classificação são a maior parte da fila. As regras e a classificação em lote são o que a esvazia.
 
 ### O que a etapa 2 entregou
 
@@ -117,7 +169,7 @@ O `GET /v2/items` não funciona no Meu Pluggy, por isso o id é colado à mão. 
 | `createdAtFrom` = último `createdAt` visto − 1 h | O que a Pluggy registrou desde o último sync, inclusive lançamento tardio com data antiga |
 | `dateFrom` = hoje − 60 dias                      | Conferência: `PENDING → POSTED`, valor corrigido e deleção                                |
 
-- Tudo é gravado pelo id da Pluggy (`upsert`), então sincronizar duas vezes não duplica nada. `PENDING → POSTED` atualiza o mesmo registro, e a anotação da etapa 3 vai junto.
+- Tudo é gravado pelo id da Pluggy (`upsert`), então sincronizar duas vezes não duplica nada. `PENDING → POSTED` atualiza o mesmo registro, e a anotação vai junto.
 - O que some da janela de conferência vira _soft delete_ e sai do extrato. Se a Pluggy o devolver depois, ele volta com o mesmo id.
 - Uma conferência que volta vazia não apaga nada: é o que a Pluggy devolve quando perde o acesso ao banco.
 - O lock por conexão é um `findOneAndUpdate` em `syncStartedAt`. Um lock com mais de 10 minutos é de um processo que morreu e é tomado.

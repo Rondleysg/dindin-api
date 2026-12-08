@@ -1,8 +1,10 @@
 import {
+  type IManualAnnotation,
   type IMovement,
   type IMovementFacts,
   type IMovementStatus,
 } from '@domain/movement/entity/movement';
+import { type IAnnotation, type IClassification } from '@domain/classification/entity/annotation';
 
 export interface IUpsertResult {
   readonly created: number;
@@ -16,6 +18,33 @@ export interface IMovementFilter {
   readonly from?: string;
   readonly to?: string;
   readonly status?: IMovementStatus;
+  /** Só o que está na fila de revisão. */
+  readonly needsReview?: boolean;
+  readonly classification?: IClassification;
+  /** `null` = sem categoria. */
+  readonly categoryId?: string | null;
+}
+
+/**
+ * O que muda na anotação manual. Campo ausente fica como está; `null` volta
+ * para o automático.
+ */
+export interface IManualPatch {
+  readonly classification?: IClassification | null;
+  readonly category?: { readonly categoryId: string | null } | null;
+}
+
+export interface INewManualMovement {
+  readonly accountId: string;
+  readonly date: string;
+  readonly amountCents: number;
+  readonly description: string;
+  readonly manual: IManualAnnotation;
+}
+
+export interface IAnnotationUpdate {
+  readonly id: string;
+  readonly annotation: IAnnotation;
 }
 
 export interface IMovementPage {
@@ -48,4 +77,13 @@ export interface IMovementRepository {
     filter: IMovementFilter,
     page: { readonly page: number; readonly pageSize: number },
   ): Promise<IMovementPage>;
+  findById(id: string): Promise<IMovement | null>;
+  /** Os ids que existem e não estão apagados, dentre `ids`. */
+  existingIds(ids: readonly string[]): Promise<readonly string[]>;
+  /** Todos os movimentos não apagados: é o que o reclassificador lê. */
+  listActive(): Promise<readonly IMovement[]>;
+  saveAnnotations(updates: readonly IAnnotationUpdate[]): Promise<void>;
+  setManual(ids: readonly string[], patch: IManualPatch): Promise<void>;
+  createManual(movement: INewManualMovement, now: Date): Promise<IMovement>;
+  softDelete(id: string, now: Date): Promise<void>;
 }

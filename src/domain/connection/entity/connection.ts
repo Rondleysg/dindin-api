@@ -45,7 +45,7 @@ export interface IConnectionView {
  */
 const AGGREGATOR_CONNECTORS = new Set(['MeuPluggy']);
 
-function institutionName(connection: IConnection, accounts: readonly IAccount[]): string {
+export function institutionName(connection: IConnection, accounts: readonly IAccount[]): string {
   if (!AGGREGATOR_CONNECTORS.has(connection.connector.name)) return connection.connector.name;
   const bank = accounts.find((account) => account.type === 'BANK') ?? accounts[0];
   return bank?.institutionName ?? connection.connector.name;

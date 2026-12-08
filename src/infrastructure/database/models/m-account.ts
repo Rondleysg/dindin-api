@@ -1,4 +1,5 @@
 import { Schema, Types, model } from 'mongoose';
+import { ACCOUNT_ORIGINS } from '@domain/connection/entity/account';
 
 const creditSchema = new Schema(
   {
@@ -13,7 +14,9 @@ const creditSchema = new Schema(
 
 const accountSchema = new Schema(
   {
-    connectionId: { type: Types.ObjectId, required: true, index: true },
+    // `null` na conta manual.
+    connectionId: { type: Types.ObjectId, default: null, index: true },
+    origin: { type: String, enum: ACCOUNT_ORIGINS, default: 'PROVIDER' },
     providerAccountId: { type: String, required: true, unique: true },
     stableKey: { type: String, required: true, index: true },
     type: { type: String, enum: ['BANK', 'CREDIT'], required: true },

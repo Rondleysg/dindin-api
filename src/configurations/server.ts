@@ -74,7 +74,7 @@ export function createApp(options: ICreateAppOptions = {}): Express {
   );
 
   const auth = createAuthModule();
-  const openFinance = createOpenFinanceModule({
+  const openFinanceControllers = createOpenFinanceModule({
     provider: options.openFinanceProvider ?? createDefaultOpenFinanceProvider(),
     authMiddleware: auth.authMiddleware,
   });
@@ -82,8 +82,7 @@ export function createApp(options: ICreateAppOptions = {}): Express {
   const controllers: readonly IController[] = [
     new HealthController(options.health ?? { isDatabaseReady }),
     auth.controller,
-    openFinance.connectionController,
-    openFinance.movementController,
+    ...openFinanceControllers,
   ];
 
   const apiRouter = Router();

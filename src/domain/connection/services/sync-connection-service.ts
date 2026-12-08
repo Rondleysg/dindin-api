@@ -11,6 +11,7 @@ import { type IAccountRepository } from '@domain/connection/repository/i-account
 import { type IMovementRepository } from '@domain/movement/repository/i-movement-repository';
 import { cardAmountConventionOf } from '@domain/movement/entity/movement';
 import { mapProviderTransaction } from '@domain/movement/services/map-provider-transaction';
+import { type ReclassifyService } from '@domain/classification/services/reclassify-service';
 import { mapProviderAccount } from './map-provider-account';
 import { planItemRead } from './plan-item-read';
 
@@ -47,6 +48,8 @@ export interface ISyncConnectionDeps {
   readonly connectionRepository: IConnectionRepository;
   readonly accountRepository: IAccountRepository;
   readonly movementRepository: IMovementRepository;
+  /** Depois de gravar os fatos, anota o que chegou (e refaz os pares). */
+  readonly reclassifyService: ReclassifyService;
 }
 
 function uniqueById(transactions: readonly IProviderTransaction[]): IProviderTransaction[] {
@@ -127,6 +130,7 @@ export class SyncConnectionService {
       totals.deleted += result.deleted;
     }
 
+    await this.deps.reclassifyService.execute();
     await connectionRepository.finishSync(connection.id, item, {
       now,
       readData: true,

@@ -1,0 +1,69 @@
+import { type IAccountRepository } from '@domain/connection/repository/i-account-repository';
+import {
+  type IAnnotationUpdate,
+  type IMovementRepository,
+} from '@domain/movement/repository/i-movement-repository';
+import { type IRuleRepository } from '@domain/classification/repository/i-rule-repository';
+import { sameAnnotation } from '../entity/annotation';
+import { classifyMovements, type IClassifiable } from './classify-movements';
+
+export interface IReclassifyDeps {
+  readonly movementRepository: IMovementRepository;
+  readonly accountRepository: IAccountRepository;
+  readonly ruleRepository: IRuleRepository;
+}
+
+/**
+ * Recalcula a anotação de todos os movimentos e grava só a que mudou.
+ *
+ * Lê tudo de uma vez porque os pares cruzam contas e datas, e porque um
+ * sistema de uma pessoa só tem poucos milhares de lançamentos por ano. As
+ * chamadas rodam uma de cada vez neste processo: uma regra criada no meio de
+ * um sync não se perde.
+ */
+export class ReclassifyService {
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor(private readonly deps: IReclassifyDeps) {}
+
+  execute(): Promise<number> {
+    const run = this.queue.then(() => this.run());
+    // A fila segue mesmo se uma rodada falhar.
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async run(): Promise<number> {
+    const [movements, accounts, rules] = await Promise.all([
+      this.deps.movementRepository.listActive(),
+      this.deps.accountRepository.listAll(),
+      this.deps.ruleRepository.list(),
+    ]);
+    const accountType = new Map(accounts.map((account) => [account.id, account.type]));
+
+    const classifiable: IClassifiable[] = movements.map((movement) => ({
+      id: movement.id,
+      accountId: movement.accountId,
+      accountType: accountType.get(movement.accountId) ?? 'BANK',
+      date: movement.date,
+      amountCents: movement.amountCents,
+      method: movement.method,
+      operationType: movement.operationType,
+      description: movement.description,
+      counterpartyName: movement.counterpartyName,
+      manualClassification: movement.manual.classification,
+      manualCategory: movement.manual.category,
+    }));
+    const annotations = classifyMovements(classifiable, rules);
+
+    const updates: IAnnotationUpdate[] = [];
+    for (const movement of movements) {
+      const annotation = annotations.get(movement.id);
+      if (annotation && !(movement.annotation && sameAnnotation(movement.annotation, annotation))) {
+        updates.push({ id: movement.id, annotation });
+      }
+    }
+    await this.deps.movementRepository.saveAnnotations(updates);
+    return updates.length;
+  }
+}

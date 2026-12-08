@@ -1,8 +1,33 @@
 import { Schema, Types, model } from 'mongoose';
 import { MOVEMENT_METHODS, MOVEMENT_STATUSES } from '@domain/movement/entity/movement';
+import { ANNOTATION_SOURCES, CLASSIFICATIONS } from '@domain/classification/entity/annotation';
 
 const installmentSchema = new Schema(
   { number: { type: Number, required: true }, total: { type: Number, required: true } },
+  { _id: false },
+);
+
+const manualSchema = new Schema(
+  {
+    classification: { type: String, enum: CLASSIFICATIONS, default: null },
+    category: {
+      type: new Schema({ categoryId: { type: Types.ObjectId, default: null } }, { _id: false }),
+      default: null,
+    },
+  },
+  { _id: false },
+);
+
+const annotationSchema = new Schema(
+  {
+    classification: { type: String, enum: CLASSIFICATIONS, required: true },
+    classificationSource: { type: String, enum: ANNOTATION_SOURCES, required: true },
+    categoryId: { type: Types.ObjectId, default: null },
+    categorySource: { type: String, enum: ANNOTATION_SOURCES, default: null },
+    ruleId: { type: Types.ObjectId, default: null },
+    linkedMovementId: { type: Types.ObjectId, default: null },
+    lowConfidence: { type: Boolean, required: true },
+  },
   { _id: false },
 );
 
@@ -10,7 +35,8 @@ const movementSchema = new Schema(
   {
     providerTransactionId: { type: String, required: true, unique: true },
     accountId: { type: Types.ObjectId, required: true },
-    connectionId: { type: Types.ObjectId, required: true },
+    // `null` no lançamento manual.
+    connectionId: { type: Types.ObjectId, default: null },
     date: { type: String, required: true },
     occurredAt: { type: Date, required: true },
     amountCents: { type: Number, required: true },
@@ -23,6 +49,10 @@ const movementSchema = new Schema(
     purchaseDate: { type: String, default: null },
     billId: { type: String, default: null },
     providerCreatedAt: { type: Date, required: true },
+    manual: { type: manualSchema, default: () => ({}) },
+    annotation: { type: annotationSchema, default: null },
+    // Cópia de `needsReview(annotation)`, para o filtro "a revisar" usar índice.
+    needsReview: { type: Boolean, default: false },
     deletedAt: { type: Date, default: null },
   },
   { timestamps: true, versionKey: false },
@@ -31,5 +61,7 @@ const movementSchema = new Schema(
 // O extrato: por conta (ou todas), do mais novo para o mais antigo.
 movementSchema.index({ deletedAt: 1, date: -1, occurredAt: -1, _id: -1 });
 movementSchema.index({ accountId: 1, deletedAt: 1, date: -1 });
+movementSchema.index({ needsReview: 1, deletedAt: 1, date: -1 });
+movementSchema.index({ 'annotation.categoryId': 1, deletedAt: 1, date: -1 });
 
 export const MovementModel = model('Movement', movementSchema, 'movements');

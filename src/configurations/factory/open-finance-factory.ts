@@ -5,11 +5,23 @@ import { CreateConnectionService } from '@domain/connection/services/create-conn
 import { ListConnectionsService } from '@domain/connection/services/list-connections-service';
 import { SyncConnectionService } from '@domain/connection/services/sync-connection-service';
 import { ListMovementsService } from '@domain/movement/services/list-movements-service';
+import { ManualMovementService } from '@domain/movement/services/manual-movement-service';
+import { AccountService } from '@domain/connection/services/account-service';
+import { ReclassifyService } from '@domain/classification/services/reclassify-service';
+import { AnnotateMovementService } from '@domain/classification/services/annotate-movement-service';
+import { CategoryService } from '@domain/classification/services/category-service';
+import { RuleService } from '@domain/classification/services/rule-service';
+import { type IController } from '@application/controllers/i-controller';
 import { ConnectionController } from '@application/controllers/connection-controller';
 import { MovementController } from '@application/controllers/movement-controller';
+import { AccountController } from '@application/controllers/account-controller';
+import { CategoryController } from '@application/controllers/category-controller';
+import { RuleController } from '@application/controllers/rule-controller';
 import { ConnectionRepository } from '@infrastructure/database/repositories/connection-repository';
 import { AccountRepository } from '@infrastructure/database/repositories/account-repository';
 import { MovementRepository } from '@infrastructure/database/repositories/movement-repository';
+import { CategoryRepository } from '@infrastructure/database/repositories/category-repository';
+import { RuleRepository } from '@infrastructure/database/repositories/rule-repository';
 import { PluggyProvider } from '@infrastructure/open-finance/pluggy-provider';
 import { FakeOpenFinanceProvider } from '@infrastructure/open-finance/fake-open-finance-provider';
 import { loadSandboxFixture } from '@infrastructure/open-finance/sandbox-fixture';
@@ -36,19 +48,27 @@ export function createDefaultOpenFinanceProvider(): IOpenFinanceProvider {
   return new FakeOpenFinanceProvider(fixture ? [fixture] : []);
 }
 
-export interface IOpenFinanceModule {
-  readonly connectionController: ConnectionController;
-  readonly movementController: MovementController;
-}
-
+/**
+ * Conexões, contas, extrato e classificação: os módulos que dividem os mesmos
+ * repositórios e o mesmo reclassificador.
+ */
 export function createOpenFinanceModule(deps: {
   readonly provider: IOpenFinanceProvider;
   readonly authMiddleware: RequestHandler;
-}): IOpenFinanceModule {
+}): readonly IController[] {
+  const { authMiddleware } = deps;
   const connectionRepository = new ConnectionRepository();
   const accountRepository = new AccountRepository();
   const movementRepository = new MovementRepository();
+  const categoryRepository = new CategoryRepository();
+  const ruleRepository = new RuleRepository();
 
+  // Um só: é ele que põe as reclassificações em fila.
+  const reclassifyService = new ReclassifyService({
+    movementRepository,
+    accountRepository,
+    ruleRepository,
+  });
   const listConnectionsService = new ListConnectionsService({
     connectionRepository,
     accountRepository,
@@ -58,10 +78,11 @@ export function createOpenFinanceModule(deps: {
     connectionRepository,
     accountRepository,
     movementRepository,
+    reclassifyService,
   });
 
-  return {
-    connectionController: new ConnectionController({
+  return [
+    new ConnectionController({
       createConnectionService: new CreateConnectionService({
         provider: deps.provider,
         connectionRepository,
@@ -70,11 +91,35 @@ export function createOpenFinanceModule(deps: {
       }),
       listConnectionsService,
       syncConnectionService,
-      authMiddleware: deps.authMiddleware,
+      authMiddleware,
     }),
-    movementController: new MovementController({
+    new AccountController({
+      accountService: new AccountService({ accountRepository, connectionRepository }),
+      authMiddleware,
+    }),
+    new MovementController({
       listMovementsService: new ListMovementsService({ movementRepository }),
-      authMiddleware: deps.authMiddleware,
+      annotateMovementService: new AnnotateMovementService({
+        movementRepository,
+        categoryRepository,
+        ruleRepository,
+        reclassifyService,
+      }),
+      manualMovementService: new ManualMovementService({
+        movementRepository,
+        accountRepository,
+        categoryRepository,
+        reclassifyService,
+      }),
+      authMiddleware,
     }),
-  };
+    new CategoryController({
+      categoryService: new CategoryService({ categoryRepository }),
+      authMiddleware,
+    }),
+    new RuleController({
+      ruleService: new RuleService({ ruleRepository, reclassifyService }),
+      authMiddleware,
+    }),
+  ];
 }

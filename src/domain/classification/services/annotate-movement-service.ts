@@ -1,0 +1,119 @@
+import { NotFoundError, ValidationError } from '@shared/errors';
+import { type IMovementView, toMovementView } from '@domain/movement/entity/movement';
+import {
+  type IManualPatch,
+  type IMovementRepository,
+} from '@domain/movement/repository/i-movement-repository';
+import { type IClassification } from '../entity/annotation';
+import {
+  type IRuleField,
+  type IRuleView,
+  MIN_RULE_PATTERN,
+  ruleMatches,
+  toRuleView,
+} from '../entity/rule';
+import { normalizeText } from '../entity/text';
+import { type ICategoryRepository } from '../repository/i-category-repository';
+import { type IRuleRepository } from '../repository/i-rule-repository';
+import { type ReclassifyService } from './reclassify-service';
+
+/** `'AUTO'` desfaz a correção manual e devolve o campo ao automático. */
+export const AUTO = 'AUTO';
+
+export interface IAnnotationInput {
+  readonly classification?: IClassification | typeof AUTO;
+  /** Id da categoria; `null` = "sem categoria", escolhido por mim; ou {@link AUTO}. */
+  readonly categoryId?: string | null;
+}
+
+export interface IAnnotateInput extends IAnnotationInput {
+  /** "Sempre que…": cria uma regra com a mesma correção. */
+  readonly rule?: { readonly field: IRuleField; readonly contains: string };
+}
+
+export interface IAnnotateDeps {
+  readonly movementRepository: IMovementRepository;
+  readonly categoryRepository: ICategoryRepository;
+  readonly ruleRepository: IRuleRepository;
+  readonly reclassifyService: ReclassifyService;
+}
+
+function invalid(field: string, message: string): ValidationError {
+  return new ValidationError('Dados inválidos', [{ field, message }]);
+}
+
+/** A correção manual de um movimento (ou de vários), e as regras que nascem dela. */
+export class AnnotateMovementService {
+  constructor(private readonly deps: IAnnotateDeps) {}
+
+  async execute(
+    id: string,
+    input: IAnnotateInput,
+    now: Date = new Date(),
+  ): Promise<{ movement: IMovementView; rule: IRuleView | null }> {
+    const { movementRepository, ruleRepository, reclassifyService } = this.deps;
+    const movement = await movementRepository.findById(id);
+    if (!movement) throw new NotFoundError('Movimento não encontrado');
+    await this.assertCategory(input.categoryId);
+
+    let rule: IRuleView | null = null;
+    if (input.rule) {
+      const classification =
+        input.classification && input.classification !== AUTO ? input.classification : null;
+      const categoryId =
+        typeof input.categoryId === 'string' && input.categoryId !== AUTO ? input.categoryId : null;
+      if (classification === null && categoryId === null) {
+        throw invalid('rule', 'A regra precisa de uma classificação ou de uma categoria');
+      }
+      const contains = normalizeText(input.rule.contains);
+      if (contains.length < MIN_RULE_PATTERN) {
+        throw invalid('rule.contains', `Use pelo menos ${MIN_RULE_PATTERN} letras`);
+      }
+      const draft = {
+        field: input.rule.field,
+        contains,
+        direction: movement.amountCents < 0 ? ('OUT' as const) : ('IN' as const),
+        classification,
+        categoryId,
+      };
+      if (!ruleMatches({ ...draft, id: '', createdAt: now }, movement)) {
+        throw invalid('rule.contains', 'O trecho precisa aparecer neste lançamento');
+      }
+      rule = toRuleView(await ruleRepository.create(draft, now));
+    }
+
+    await movementRepository.setManual([id], toManualPatch(input));
+    await reclassifyService.execute();
+    const updated = await movementRepository.findById(id);
+    if (!updated) throw new NotFoundError('Movimento não encontrado');
+    return { movement: toMovementView(updated), rule };
+  }
+
+  /** A mesma correção em vários movimentos. Ids desconhecidos são ignorados. */
+  async executeMany(ids: readonly string[], input: IAnnotationInput): Promise<{ updated: number }> {
+    const { movementRepository, reclassifyService } = this.deps;
+    await this.assertCategory(input.categoryId);
+    const existing = await movementRepository.existingIds(ids);
+    await movementRepository.setManual(existing, toManualPatch(input));
+    await reclassifyService.execute();
+    return { updated: existing.length };
+  }
+
+  private async assertCategory(categoryId: IAnnotationInput['categoryId']): Promise<void> {
+    if (typeof categoryId !== 'string' || categoryId === AUTO) return;
+    const category = await this.deps.categoryRepository.findById(categoryId);
+    if (!category) throw invalid('categoryId', 'Categoria não encontrada');
+    if (category.archivedAt) throw invalid('categoryId', 'Essa categoria está arquivada');
+  }
+}
+
+function toManualPatch(input: IAnnotationInput): IManualPatch {
+  return {
+    ...(input.classification !== undefined
+      ? { classification: input.classification === AUTO ? null : input.classification }
+      : {}),
+    ...(input.categoryId !== undefined
+      ? { category: input.categoryId === AUTO ? null : { categoryId: input.categoryId } }
+      : {}),
+  };
+}
