@@ -63,6 +63,8 @@ export interface IManualAnnotation {
   readonly category: { readonly categoryId: string | null } | null;
   /** Num recebimento, de quem é. */
   readonly person: { readonly personId: string | null } | null;
+  /** Num empréstimo, qual. */
+  readonly loan: { readonly loanId: string | null } | null;
   /**
    * O rateio de um movimento solto. O de uma parcela mora na compra
    * (`IPurchaseSplit`), para valer para todas.
@@ -97,6 +99,8 @@ export interface IAnnotationView {
   readonly linkedMovementId: string | null;
   readonly personId: string | null;
   readonly personSource: IAnnotationSource | null;
+  readonly loanId: string | null;
+  readonly loanSource: IAnnotationSource | null;
   readonly recurrenceId: string | null;
   readonly recurrenceMonth: string | null;
   readonly needsReview: boolean;
@@ -112,6 +116,8 @@ export function toAnnotationView(annotation: IAnnotation): IAnnotationView {
     linkedMovementId: annotation.linkedMovementId,
     personId: annotation.personId,
     personSource: annotation.personSource,
+    loanId: annotation.loanId,
+    loanSource: annotation.loanSource,
     recurrenceId: annotation.recurrenceId,
     recurrenceMonth: annotation.recurrenceMonth,
     needsReview: needsReview(annotation),

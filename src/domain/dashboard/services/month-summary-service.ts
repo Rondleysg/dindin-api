@@ -6,6 +6,8 @@ import { type IMovementRepository } from '@domain/movement/repository/i-movement
 import { type CardService } from '@domain/card/services/card-service';
 import { type PersonService } from '@domain/person/services/person-service';
 import { type RecurrenceService } from '@domain/recurrence/services/recurrence-service';
+import { type LoanService } from '@domain/loan/services/loan-service';
+import { expectedLoanInflow } from '@domain/loan/services/loan-inflow';
 import { buildMonthSummary, type IMonthSummary, type ISummaryBill } from './build-month-summary';
 
 export interface IMonthSummaryDeps {
@@ -15,6 +17,7 @@ export interface IMonthSummaryDeps {
   readonly cardService: CardService;
   readonly personService: PersonService;
   readonly recurrenceService: RecurrenceService;
+  readonly loanService: LoanService;
   readonly today?: () => string;
 }
 
@@ -25,8 +28,8 @@ export class MonthSummaryService {
   async execute(month?: string): Promise<IMonthSummary> {
     const today = this.deps.today?.() ?? toCivilDate(new Date());
     const target = month ?? monthOf(today);
-    const [movements, accounts, categories, cards, shares, people, occurrences] = await Promise.all(
-      [
+    const [movements, accounts, categories, cards, shares, people, occurrences, loans] =
+      await Promise.all([
         this.deps.movementRepository.listActive(),
         this.deps.accountRepository.listAll(),
         this.deps.categoryRepository.list(),
@@ -34,8 +37,8 @@ export class MonthSummaryService {
         this.deps.personService.shares(),
         this.deps.personService.list(),
         this.deps.recurrenceService.occurrencesIn(target),
-      ],
-    );
+        this.deps.loanService.withPayments(),
+      ]);
 
     const bills: ISummaryBill[] = [];
     for (const card of cards) {
@@ -87,6 +90,7 @@ export class MonthSummaryService {
         .reduce((sum, p) => sum + Math.max(0, p.balance.outstandingCents), 0),
       occurrences,
       categories,
+      loansExpectedCents: expectedLoanInflow(loans, target),
     });
   }
 }

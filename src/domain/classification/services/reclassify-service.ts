@@ -5,6 +5,9 @@ import {
 } from '@domain/movement/repository/i-movement-repository';
 import { type IRuleRepository } from '@domain/classification/repository/i-rule-repository';
 import { type IRecurrenceRepository } from '@domain/recurrence/repository/i-recurrence-repository';
+import { type ILoanRepository } from '@domain/loan/repository/i-loan-repository';
+import { toLoanCandidate } from '@domain/loan/services/loan-candidates';
+import { type IPersonRepository } from '@domain/person/repository/i-person-repository';
 import { sameAnnotation } from '../entity/annotation';
 import { classifyMovements, type IClassifiable } from './classify-movements';
 
@@ -13,6 +16,8 @@ export interface IReclassifyDeps {
   readonly accountRepository: IAccountRepository;
   readonly ruleRepository: IRuleRepository;
   readonly recurrenceRepository: IRecurrenceRepository;
+  readonly loanRepository: ILoanRepository;
+  readonly personRepository: IPersonRepository;
 }
 
 /**
@@ -36,12 +41,18 @@ export class ReclassifyService {
   }
 
   private async run(): Promise<number> {
-    const [movements, accounts, rules, recurrences] = await Promise.all([
+    const [movements, accounts, rules, recurrences, loans, people] = await Promise.all([
       this.deps.movementRepository.listActive(),
       this.deps.accountRepository.listAll(),
       this.deps.ruleRepository.list(),
       this.deps.recurrenceRepository.list(),
+      this.deps.loanRepository.list(),
+      this.deps.personRepository.list(),
     ]);
+    const personName = new Map(people.map((person) => [person.id, person.name]));
+    const loanCandidates = loans.map((loan) =>
+      toLoanCandidate(loan, personName.get(loan.personId) ?? ''),
+    );
     const accountType = new Map(accounts.map((account) => [account.id, account.type]));
 
     const classifiable: IClassifiable[] = movements.map((movement) => ({
@@ -57,8 +68,9 @@ export class ReclassifyService {
       manualClassification: movement.manual.classification,
       manualCategory: movement.manual.category,
       manualPerson: movement.manual.person,
+      manualLoan: movement.manual.loan,
     }));
-    const annotations = classifyMovements(classifiable, rules, recurrences);
+    const annotations = classifyMovements(classifiable, rules, recurrences, loanCandidates);
 
     const updates: IAnnotationUpdate[] = [];
     for (const movement of movements) {

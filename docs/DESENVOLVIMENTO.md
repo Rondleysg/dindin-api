@@ -148,8 +148,9 @@ A numeração das etapas é única para este repositório e o [dindin-web](https
 - **Faturas** (`COMPETENCIA`): as que vencem no mês, cheias, com o que já foi pago e o que falta. O que os outros devem não abate a fatura.
 - **Fora do cartão** (`MOVEMENT_DATE`): o que saiu da conta e as assinaturas fora do cartão que ainda vão sair.
 - **Pessoas**: o que vence no mês (`COMPETENCIA`), o que entrou (`CASH_DATE`) e tudo o que falta receber (`LIFETIME`).
+- **Empréstimos**: as parcelas previstas no mês (`COMPETENCIA`), as que entraram e o dinheiro emprestado que saiu da conta (`CASH_DATE`).
 - **Sobra**:
-  - realizada = receita + o que entrou das pessoas − faturas do mês − gastos fora do cartão;
+  - realizada = receita + o que entrou das pessoas e dos empréstimos − faturas do mês − gastos fora do cartão − o dinheiro emprestado;
   - projetada = a realizada mais o que ainda é esperado no mês;
   - quando tudo o que era esperado acontece, as duas se encontram.
 - Antes da data de início, nada conta.
@@ -377,3 +378,28 @@ Para rodar de novo: `npm run pluggy:spike -- --item <itemId>`. O relatório fica
 | `x-correlation-id` em toda resposta e em todo erro                   | `configurations/server.ts`                                             |
 | Liveness × readiness                                                 | `application/controllers/health-controller.ts`                         |
 | `redact` cobrindo os dados da Pluggy antes de a Pluggy existir       | `infrastructure/logger/redact-paths.ts`, com teste                     |
+
+### Empréstimos
+
+A regra é a do Contaí, num usuário só e com datas civis (`src/domain/loan/`).
+
+- **O contrato é a parcela.** A taxa ao mês é a TIR do fluxo (bisseção, meses de 30 dias), e serve para comparar semanal com mensal.
+- **O único estado gravado é a baixa** (`ACTIVE` ou `WRITTEN_OFF`). Em dia, em atraso e quitado saem do cronograma contra os recebimentos, que cobrem as parcelas em ordem.
+- **O recebimento vem do extrato.** Duas classificações novas: `LOAN_DISBURSEMENT` (o dinheiro que saiu, que não é gasto) e `LOAN_REPAYMENT` (a parcela que voltou). A anotação ganha `loanId` e `loanSource`.
+- **Reconhecimento**, logo abaixo da correção manual e da detecção pelos fatos: uma entrada cuja descrição ou contraparte contém o trecho do empréstimo (ou o nome da pessoa), entre a data do empréstimo e 90 dias depois do último vencimento, com valor até 15% (no mínimo R$ 2) da parcela.
+  - valor exato, de um empréstimo só: parcela sem revisão;
+  - o resto: parcela de baixa confiança, em "a revisar".
+  - Uma parcela marcada à mão sem empréstimo acha o empréstimo pelo texto; sem nenhum, fica em "a revisar".
+- **Lucro realizado proporcional**: cada real recebido carrega a fração de lucro do contrato; o que passar do total é lucro puro.
+
+| Rota                                       | O que faz                                                                                     |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| `GET /api/loans`                           | Os empréstimos, com o retorno e o andamento (`?personId=` filtra por pessoa)                  |
+| `POST /api/loans`                          | Cadastra (`personId`, valores em centavos, `frequency`, `lentOn`, `firstDueDate`, `contains`) |
+| `POST /api/loans/preview`                  | O retorno de um contrato sem cadastrar: a taxa enquanto se digita                             |
+| `GET /api/loans/portfolio`                 | Os totais, o mês, a semana, 12 meses passados e 6 futuros, e o resumo por pessoa              |
+| `GET /api/loans/:id`                       | O empréstimo, o cronograma parcela a parcela e os lançamentos ligados                         |
+| `PATCH /api/loans/:id`                     | Corrige o contrato; os recebimentos se redistribuem                                           |
+| `DELETE /api/loans/:id`                    | Apaga, só sem lançamento ligado (senão, 409)                                                  |
+| `POST` e `DELETE /api/loans/:id/write-off` | Dá baixa como perda, e desfaz                                                                 |
+| `PATCH /api/movements/:id/annotation`      | Ganha `loanId` (ou `AUTO`): liga a parcela ou a saída do dinheiro a um empréstimo             |

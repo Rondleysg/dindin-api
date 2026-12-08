@@ -16,6 +16,7 @@ import { matchableText } from '../entity/text';
 import { type ICategoryRepository } from '../repository/i-category-repository';
 import { type IRuleRepository } from '../repository/i-rule-repository';
 import { type IPersonRepository } from '@domain/person/repository/i-person-repository';
+import { type ILoanRepository } from '@domain/loan/repository/i-loan-repository';
 import { type ReclassifyService } from './reclassify-service';
 
 /** `'AUTO'` desfaz a correção manual e devolve o campo ao automático. */
@@ -33,6 +34,12 @@ export interface IAnnotationInput {
 }
 
 export interface IAnnotateInput extends IAnnotationInput {
+  /**
+   * O empréstimo de uma parcela recebida (entrada) ou do dinheiro emprestado
+   * (saída); ou {@link AUTO}. Sem classificação junto, marca o movimento como
+   * recebimento de empréstimo ou dinheiro emprestado, pelo sentido do valor.
+   */
+  readonly loanId?: string;
   /** "Sempre que…": cria uma regra com a mesma correção. */
   readonly rule?: { readonly field: IRuleField; readonly contains: string };
 }
@@ -42,6 +49,7 @@ export interface IAnnotateDeps {
   readonly categoryRepository: ICategoryRepository;
   readonly ruleRepository: IRuleRepository;
   readonly personRepository: IPersonRepository;
+  readonly loanRepository: ILoanRepository;
   readonly reclassifyService: ReclassifyService;
 }
 
@@ -62,15 +70,36 @@ export class AnnotateMovementService {
     const movement = await movementRepository.findById(id);
     if (!movement) throw new NotFoundError('Movimento não encontrado');
     await this.assertInput(input);
+    const loanClassification =
+      movement.amountCents > 0 ? ('LOAN_REPAYMENT' as const) : ('LOAN_DISBURSEMENT' as const);
+    if (input.loanId !== undefined && input.loanId !== AUTO) {
+      if (input.personId !== undefined && input.personId !== AUTO) {
+        throw invalid('loanId', 'Escolha a pessoa ou o empréstimo, não os dois');
+      }
+      const wanted = input.classification;
+      if (wanted !== undefined && wanted !== AUTO && wanted !== loanClassification) {
+        throw invalid(
+          'loanId',
+          movement.amountCents > 0
+            ? 'Empréstimo, numa entrada, só em recebimento de empréstimo'
+            : 'Empréstimo, numa saída, só em dinheiro emprestado',
+        );
+      }
+      const loan = await this.deps.loanRepository.findById(input.loanId);
+      if (!loan) throw invalid('loanId', 'Empréstimo não encontrado');
+    }
 
     let rule: IRuleView | null = null;
     if (input.rule) {
       const personId = input.personId && input.personId !== AUTO ? input.personId : null;
+      const loanId = input.loanId && input.loanId !== AUTO ? input.loanId : null;
       const classification = personId
         ? 'PERSON_REPAYMENT'
-        : input.classification && input.classification !== AUTO
-          ? input.classification
-          : null;
+        : loanId
+          ? loanClassification
+          : input.classification && input.classification !== AUTO
+            ? input.classification
+            : null;
       const categoryId =
         typeof input.categoryId === 'string' && input.categoryId !== AUTO ? input.categoryId : null;
       if (classification === null && categoryId === null) {
@@ -97,7 +126,16 @@ export class AnnotateMovementService {
       rule = toRuleView(await ruleRepository.create(draft, now));
     }
 
-    await movementRepository.setManual([id], toManualPatch(input));
+    await movementRepository.setManual([id], {
+      ...toManualPatch(input),
+      ...(input.loanId !== undefined
+        ? { loan: input.loanId === AUTO ? null : { loanId: input.loanId } }
+        : {}),
+      // Escolher o empréstimo é dizer que é parcela dele (ou o dinheiro que saiu).
+      ...(input.loanId !== undefined && input.loanId !== AUTO && input.classification === undefined
+        ? { classification: loanClassification }
+        : {}),
+    });
     await reclassifyService.execute();
     const updated = await movementRepository.findById(id);
     if (!updated) throw new NotFoundError('Movimento não encontrado');

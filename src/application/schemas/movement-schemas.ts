@@ -70,6 +70,8 @@ const NOTHING_TO_CHANGE = { message: 'Informe a classificação, a categoria ou 
 export const annotateMovementSchema = z
   .object({
     ...annotationFields,
+    // Só num movimento por vez: o empréstimo depende de o valor ser entrada ou saída.
+    loanId: z.union([objectId, z.literal(AUTO)]).optional(),
     rule: z
       .object({
         field: z.enum(RULE_FIELDS),
@@ -77,7 +79,7 @@ export const annotateMovementSchema = z
       })
       .optional(),
   })
-  .refine(hasSomething, NOTHING_TO_CHANGE);
+  .refine((body) => hasSomething(body) || body.loanId !== undefined, NOTHING_TO_CHANGE);
 export type IAnnotateMovementBody = z.infer<typeof annotateMovementSchema>;
 
 export const bulkAnnotateSchema = z
@@ -103,5 +105,6 @@ export const createManualMovementSchema = z.object({
   classification: z.enum(CLASSIFICATIONS).optional(),
   categoryId: objectId.optional(),
   personId: objectId.optional(),
+  loanId: objectId.optional(),
 });
 export type ICreateManualMovementBody = z.infer<typeof createManualMovementSchema>;

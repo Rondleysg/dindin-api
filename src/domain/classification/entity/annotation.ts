@@ -2,8 +2,9 @@ import { type IShare } from '@domain/person/entity/share';
 
 /**
  * Como um movimento conta. Cada movimento conta em exatamente um lugar:
- * gasto, receita, recebimento de pessoa, ou nenhum (transferência minha,
- * pagamento de fatura, ignorado).
+ * gasto, receita, recebimento de pessoa, empréstimo (o dinheiro que saiu e as
+ * parcelas que voltam), ou nenhum (transferência minha, pagamento de fatura,
+ * ignorado).
  */
 export const CLASSIFICATIONS = [
   'EXPENSE',
@@ -12,6 +13,8 @@ export const CLASSIFICATIONS = [
   'CARD_BILL_PAYMENT',
   'OWN_TRANSFER',
   'REFUND',
+  'LOAN_DISBURSEMENT',
+  'LOAN_REPAYMENT',
   'UNCLASSIFIED',
   'IGNORED',
 ] as const;
@@ -43,6 +46,9 @@ export interface IAnnotation {
   /** Num recebimento de pessoa (`PERSON_REPAYMENT`), quem pagou. */
   readonly personId: string | null;
   readonly personSource: IAnnotationSource | null;
+  /** Num empréstimo (`LOAN_DISBURSEMENT` ou `LOAN_REPAYMENT`), qual. */
+  readonly loanId: string | null;
+  readonly loanSource: IAnnotationSource | null;
   /** A assinatura ou receita recorrente de que ele é a ocorrência. */
   readonly recurrenceId: string | null;
   /** O mês da ocorrência (`YYYY-MM`), que pode não ser o da data. */
@@ -61,6 +67,8 @@ export interface IAnnotation {
 export function needsReview(annotation: IAnnotation): boolean {
   // Recebimento sem pessoa não entra em saldo nenhum: falta dizer de quem é.
   if (annotation.classification === 'PERSON_REPAYMENT' && annotation.personId === null) return true;
+  // Parcela sem empréstimo também: falta dizer de qual.
+  if (annotation.classification === 'LOAN_REPAYMENT' && annotation.loanId === null) return true;
   if (annotation.classificationSource === 'MANUAL') return false;
   return annotation.classification === 'UNCLASSIFIED' || annotation.lowConfidence;
 }
@@ -77,6 +85,8 @@ export function defaultAnnotation(amountCents: number): IAnnotation {
     lowConfidence: false,
     personId: null,
     personSource: null,
+    loanId: null,
+    loanSource: null,
     recurrenceId: null,
     recurrenceMonth: null,
     split: null,
@@ -94,6 +104,8 @@ export function sameAnnotation(a: IAnnotation, b: IAnnotation): boolean {
     a.lowConfidence === b.lowConfidence &&
     a.personId === b.personId &&
     a.personSource === b.personSource &&
+    a.loanId === b.loanId &&
+    a.loanSource === b.loanSource &&
     a.recurrenceId === b.recurrenceId &&
     a.recurrenceMonth === b.recurrenceMonth &&
     sameShares(a.split, b.split)

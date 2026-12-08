@@ -58,6 +58,8 @@ export interface IMonthSummaryInput {
     readonly name: string;
     readonly color: string;
   }[];
+  /** As parcelas de empréstimo previstas para o mês ({@link expectedLoanInflow}). */
+  readonly loansExpectedCents: number;
 }
 
 export interface IMonthSummary {
@@ -101,8 +103,18 @@ export interface IMonthSummary {
     readonly outstandingCents: number;
   };
   /**
-   * Realizado: receita + o que entrou das pessoas − faturas do mês − gastos
-   * fora do cartão. Projetado: o realizado mais o que ainda é esperado no mês.
+   * Os empréstimos no mês: as parcelas previstas (COMPETENCIA), as que
+   * entraram e o dinheiro emprestado que saiu (CASH_DATE).
+   */
+  readonly loans: {
+    readonly expectedCents: number;
+    readonly receivedCents: number;
+    readonly lentCents: number;
+  };
+  /**
+   * Realizado: receita + o que entrou das pessoas e dos empréstimos − faturas
+   * do mês − gastos fora do cartão − o dinheiro emprestado. Projetado: o
+   * realizado mais o que ainda é esperado no mês.
    * Quando tudo o que era esperado acontece, os dois se encontram.
    */
   readonly leftover: { readonly realizedCents: number; readonly projectedCents: number };
@@ -182,9 +194,24 @@ export function buildMonthSummary(input: IMonthSummaryInput): IMonthSummary {
     input.repayments.filter((r) => inMonth(r.date)).map((r) => r.amountCents),
   );
 
-  const realized = incomeReceived + peopleReceived - billsDue - spentOutsideCards;
+  const loansReceived = sum(
+    movements.filter((m) => m.classification === 'LOAN_REPAYMENT').map((m) => m.amountCents),
+  );
+  // O empréstimo dado no cartão já sai na fatura: aqui, só o que saiu da conta.
+  const loansLent = sum(
+    movements
+      .filter((m) => m.classification === 'LOAN_DISBURSEMENT' && !input.cardIds.has(m.accountId))
+      .map((m) => Math.abs(m.amountCents)),
+  );
+
+  const realized =
+    incomeReceived + peopleReceived + loansReceived - billsDue - spentOutsideCards - loansLent;
   const projected =
-    realized + incomeExpected + Math.max(0, peopleExpected - peopleReceived) - otherExpected;
+    realized +
+    incomeExpected +
+    Math.max(0, peopleExpected - peopleReceived) +
+    Math.max(0, input.loansExpectedCents - loansReceived) -
+    otherExpected;
 
   const byCategory = new Map<string | null, number>();
   for (const m of spending) {
@@ -233,6 +260,11 @@ export function buildMonthSummary(input: IMonthSummaryInput): IMonthSummary {
       expectedCents: peopleExpected,
       receivedCents: peopleReceived,
       outstandingCents: input.outstandingCents,
+    },
+    loans: {
+      expectedCents: input.loansExpectedCents,
+      receivedCents: loansReceived,
+      lentCents: loansLent,
     },
     leftover: { realizedCents: realized, projectedCents: projected },
     categories: {

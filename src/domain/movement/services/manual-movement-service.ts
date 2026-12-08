@@ -10,6 +10,7 @@ import {
 } from '@domain/movement/entity/movement';
 import { type IMovementRepository } from '@domain/movement/repository/i-movement-repository';
 import { type IPersonRepository } from '@domain/person/repository/i-person-repository';
+import { type ILoanRepository } from '@domain/loan/repository/i-loan-repository';
 
 export interface INewManualMovementInput {
   readonly accountId: string;
@@ -20,6 +21,11 @@ export interface INewManualMovementInput {
   readonly categoryId?: string;
   /** Recebimento em dinheiro: de quem. Marca o lançamento como `PERSON_REPAYMENT`. */
   readonly personId?: string;
+  /**
+   * Parcela recebida em dinheiro (entrada) ou empréstimo dado em dinheiro
+   * (saída): de qual empréstimo.
+   */
+  readonly loanId?: string;
 }
 
 export interface IManualMovementDeps {
@@ -27,6 +33,7 @@ export interface IManualMovementDeps {
   readonly accountRepository: IAccountRepository;
   readonly categoryRepository: ICategoryRepository;
   readonly personRepository: IPersonRepository;
+  readonly loanRepository: ILoanRepository;
   readonly reclassifyService: ReclassifyService;
 }
 
@@ -60,6 +67,20 @@ export class ManualMovementService {
       const person = await this.deps.personRepository.findById(input.personId);
       if (!person || person.archivedAt) throw invalid('personId', 'Pessoa não encontrada');
     }
+    const loanClassification = input.amountCents > 0 ? 'LOAN_REPAYMENT' : 'LOAN_DISBURSEMENT';
+    if (input.loanId) {
+      if (input.personId) throw invalid('loanId', 'Escolha a pessoa ou o empréstimo, não os dois');
+      if (input.classification && input.classification !== loanClassification) {
+        throw invalid(
+          'loanId',
+          input.amountCents > 0
+            ? 'Empréstimo, numa entrada, só em recebimento de empréstimo'
+            : 'Empréstimo, numa saída, só em dinheiro emprestado',
+        );
+      }
+      const loan = await this.deps.loanRepository.findById(input.loanId);
+      if (!loan) throw invalid('loanId', 'Empréstimo não encontrado');
+    }
 
     const created = await movementRepository.createManual(
       {
@@ -68,9 +89,14 @@ export class ManualMovementService {
         amountCents: input.amountCents,
         description: input.description,
         manual: {
-          classification: input.personId ? 'PERSON_REPAYMENT' : (input.classification ?? null),
+          classification: input.personId
+            ? 'PERSON_REPAYMENT'
+            : input.loanId
+              ? loanClassification
+              : (input.classification ?? null),
           category: input.categoryId ? { categoryId: input.categoryId } : null,
           person: input.personId ? { personId: input.personId } : null,
+          loan: input.loanId ? { loanId: input.loanId } : null,
           split: null,
         },
       },
