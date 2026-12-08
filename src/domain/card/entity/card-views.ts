@@ -22,6 +22,8 @@ export interface IBillSummaryView {
   readonly payment: IBillPaymentView | null;
   readonly movementCount: number;
   readonly projectedCount: number;
+  /** Assinaturas esperadas que ainda não cobraram. */
+  readonly expectedCount: number;
 }
 
 export interface ICardView {
@@ -50,6 +52,14 @@ export type IBillItemView =
       readonly description: string;
       readonly amountCents: number;
       readonly installment: { readonly number: number; readonly total: number };
+    }
+  | {
+      readonly kind: 'EXPECTED';
+      readonly recurrenceId: string;
+      readonly description: string;
+      /** O dia em que a cobrança é esperada. */
+      readonly date: string;
+      readonly amountCents: number;
     };
 
 export interface IPurchaseInstallmentView {

@@ -20,6 +20,11 @@ import { CategoryController } from '@application/controllers/category-controller
 import { RuleController } from '@application/controllers/rule-controller';
 import { CardController } from '@application/controllers/card-controller';
 import { PersonController } from '@application/controllers/person-controller';
+import { RecurrenceController } from '@application/controllers/recurrence-controller';
+import { DashboardController } from '@application/controllers/dashboard-controller';
+import { RecurrenceService } from '@domain/recurrence/services/recurrence-service';
+import { MonthSummaryService } from '@domain/dashboard/services/month-summary-service';
+import { RecurrenceRepository } from '@infrastructure/database/repositories/recurrence-repository';
 import { PersonService } from '@domain/person/services/person-service';
 import { SplitService } from '@domain/person/services/split-service';
 import { SettingsService } from '@domain/person/services/settings-service';
@@ -59,7 +64,8 @@ export function createDefaultOpenFinanceProvider(): IOpenFinanceProvider {
 }
 
 /**
- * Conexões, contas, extrato, classificação, cartões, faturas e pessoas: os módulos que dividem os mesmos
+ * Conexões, contas, extrato, classificação, cartões, faturas, pessoas,
+ * recorrências e o resumo do mês: os módulos que dividem os mesmos
  * repositórios e o mesmo reclassificador.
  */
 export function createOpenFinanceModule(deps: {
@@ -76,12 +82,14 @@ export function createOpenFinanceModule(deps: {
   const personRepository = new PersonRepository();
   const settingsRepository = new SettingsRepository();
   const purchaseSplitRepository = new PurchaseSplitRepository();
+  const recurrenceRepository = new RecurrenceRepository();
 
   // Um só: é ele que põe as reclassificações em fila.
   const reclassifyService = new ReclassifyService({
     movementRepository,
     accountRepository,
     ruleRepository,
+    recurrenceRepository,
   });
   const listConnectionsService = new ListConnectionsService({
     connectionRepository,
@@ -97,11 +105,28 @@ export function createOpenFinanceModule(deps: {
   });
 
   const accountService = new AccountService({ accountRepository, connectionRepository });
+  const recurrenceService = new RecurrenceService({
+    recurrenceRepository,
+    movementRepository,
+    accountRepository,
+    categoryRepository,
+    personRepository,
+    reclassifyService,
+  });
   const cardService = new CardService({
     accountService,
     billRepository,
     movementRepository,
     purchaseSplitRepository,
+    expectedChargesOf: (accountId) => recurrenceService.expectedChargesOf(accountId),
+  });
+  const personService = new PersonService({
+    personRepository,
+    settingsRepository,
+    movementRepository,
+    accountRepository,
+    purchaseSplitRepository,
+    cardService,
   });
 
   return [
@@ -148,14 +173,7 @@ export function createOpenFinanceModule(deps: {
     }),
     new CardController({ cardService, authMiddleware }),
     new PersonController({
-      personService: new PersonService({
-        personRepository,
-        settingsRepository,
-        movementRepository,
-        accountRepository,
-        purchaseSplitRepository,
-        cardService,
-      }),
+      personService,
       splitService: new SplitService({
         movementRepository,
         accountRepository,
@@ -164,6 +182,18 @@ export function createOpenFinanceModule(deps: {
         cardService,
       }),
       settingsService: new SettingsService({ settingsRepository }),
+      authMiddleware,
+    }),
+    new RecurrenceController({ recurrenceService, authMiddleware }),
+    new DashboardController({
+      monthSummaryService: new MonthSummaryService({
+        movementRepository,
+        accountRepository,
+        categoryRepository,
+        cardService,
+        personService,
+        recurrenceService,
+      }),
       authMiddleware,
     }),
   ];

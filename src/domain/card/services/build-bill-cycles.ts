@@ -12,6 +12,16 @@ import {
 export type IBillState = 'CLOSED' | 'OPEN' | 'FUTURE';
 export type IBillPayment = 'PAID' | 'PARTIAL' | 'UNPAID' | 'OVERDUE';
 
+/** Uma cobrança de assinatura que ainda não chegou, no dia em que é esperada. */
+export interface IExpectedCharge {
+  readonly recurrenceId: string;
+  readonly description: string;
+  /** Data civil esperada. */
+  readonly date: string;
+  /** No sinal do lançamento: negativo = gasto. */
+  readonly amountCents: number;
+}
+
 export interface ICycleMovement extends IInstallmentMovement {
   readonly billId: string | null;
   readonly classification: IClassification;
@@ -28,6 +38,8 @@ export interface IBillCycle {
   readonly bill: IBill | null;
   readonly movementIds: readonly string[];
   readonly projected: readonly IProjectedInstallment[];
+  /** As assinaturas esperadas que ainda não chegaram (só na aberta e nas futuras). */
+  readonly expected: readonly IExpectedCharge[];
   /** Positivo = devido. Na do banco, o total dele; na derivada, o dos itens. */
   readonly totalCents: number;
   /** A soma dos itens (compras, estornos, projetadas), sem os pagamentos de fatura. */
@@ -43,6 +55,8 @@ export interface IBuildBillCyclesInput {
   readonly today: string;
   /** Do `creditData`: só serve quando o banco não mandou fatura nenhuma. */
   readonly credit: { readonly closeDate: string | null; readonly dueDate: string | null } | null;
+  /** As assinaturas do cartão que ainda vão cobrar. */
+  readonly expectedCharges?: readonly IExpectedCharge[];
 }
 
 export interface IBillCycles {
@@ -182,20 +196,37 @@ export function buildBillCycles(input: IBuildBillCyclesInput): IBillCycles {
   }
 
   // Até a que fecha depois de hoje, para sempre haver uma aberta.
-  const lastK = Math.max(
+  let lastK = Math.max(
     derived.forDate(input.today),
     ...derivedItems.keys(),
     ...projectedByK.keys(),
   );
+  // A assinatura esperada cai na derivada que fecha no dia dela ou depois. Vai
+  // até a fatura seguinte à aberta, ou até a última que já existe: uma
+  // assinatura não cria faturas sem fim.
+  const chargeLimitK = Math.max(lastK, derived.forDate(input.today) + 1);
+  const expectedByK = new Map<number, IExpectedCharge[]>();
+  for (const charge of input.expectedCharges ?? []) {
+    // Data dentro de uma fatura que o banco já fechou: essa cobrança não entra mais.
+    if (lastBill && charge.date <= lastBill.closeDate) continue;
+    const k = derived.forDate(charge.date);
+    if (k > chargeLimitK) continue;
+    expectedByK.set(k, [...(expectedByK.get(k) ?? []), charge]);
+  }
+  lastK = Math.max(lastK, ...expectedByK.keys());
+
   const amountOf = new Map(input.movements.map((m) => [m.id, m]));
   const itemsCentsOf = (
     ids: readonly string[],
     projected: readonly IProjectedInstallment[],
+    expected: readonly IExpectedCharge[],
   ): number =>
     -ids.reduce((sum, id) => {
       const movement = amountOf.get(id)!;
       return movement.classification === 'CARD_BILL_PAYMENT' ? sum : sum + movement.amountCents;
-    }, 0) - projected.reduce((sum, p) => sum + p.amountCents, 0);
+    }, 0) -
+    projected.reduce((sum, p) => sum + p.amountCents, 0) -
+    expected.reduce((sum, c) => sum + c.amountCents, 0);
 
   const drafts = [
     ...bankBills.map((bill) => ({
@@ -203,6 +234,7 @@ export function buildBillCycles(input: IBuildBillCyclesInput): IBillCycles {
       bill,
       movementIds: bankItems.get(bill.id)!,
       projected: [] as IProjectedInstallment[],
+      expected: [] as IExpectedCharge[],
     })),
     ...Array.from({ length: lastK - derived.first + 1 }, (_, index) => {
       const k = derived.first + index;
@@ -211,6 +243,7 @@ export function buildBillCycles(input: IBuildBillCyclesInput): IBillCycles {
         bill: null,
         movementIds: derivedItems.get(k) ?? [],
         projected: projectedByK.get(k) ?? [],
+        expected: expectedByK.get(k) ?? [],
       };
     }),
   ];
@@ -223,7 +256,9 @@ export function buildBillCycles(input: IBuildBillCyclesInput): IBillCycles {
   const cycles = drafts.map((draft, index): IBillCycle => {
     const state: IBillState =
       openIndex === -1 || index < openIndex ? 'CLOSED' : index === openIndex ? 'OPEN' : 'FUTURE';
-    const itemsCents = itemsCentsOf(draft.movementIds, draft.projected);
+    // Fechada não recebe cobrança nova: a assinatura atrasada fica de fora.
+    const expected = state === 'CLOSED' ? [] : draft.expected;
+    const itemsCents = itemsCentsOf(draft.movementIds, draft.projected, expected);
     const totalCents = draft.bill ? draft.bill.totalCents : itemsCents;
     let paidCents: number | null = null;
     let payment: IBillPayment | null = null;
@@ -243,6 +278,7 @@ export function buildBillCycles(input: IBuildBillCyclesInput): IBillCycles {
       bill: draft.bill,
       movementIds: draft.movementIds,
       projected: draft.projected,
+      expected,
       totalCents,
       itemsCents,
       paidCents,

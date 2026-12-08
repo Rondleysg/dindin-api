@@ -1,4 +1,8 @@
+import { allocateByLargestRemainder } from '@shared/money/allocate';
 import { type IProviderAccountType } from '@domain/open-finance/i-open-finance-provider';
+import { type IShare } from '@domain/person/entity/share';
+import { type IRecurrence } from '@domain/recurrence/entity/recurrence';
+import { matchRecurrences } from '@domain/recurrence/services/match-recurrences';
 import { type IMovementMethod } from '@domain/movement/entity/movement';
 import { type IAnnotation, type IClassification } from '../entity/annotation';
 import { type IRule, ruleMatches } from '../entity/rule';
@@ -130,6 +134,20 @@ function firstRule(
   return rules.find((rule) => rule[wants] !== null && ruleMatches(rule, movement)) ?? null;
 }
 
+/** O rateio padrão de uma assinatura, repartido no valor real do movimento. */
+function scaleShares(shares: readonly IShare[] | null, amountCents: number): IShare[] | null {
+  if (!shares || shares.length === 0) return null;
+  const parts = allocateByLargestRemainder(
+    Math.abs(amountCents),
+    shares.map((share) => share.amountCents),
+  );
+  const scaled = shares.map((share, index) => ({
+    personId: share.personId,
+    amountCents: parts[index]!,
+  }));
+  return scaled.some((share) => share.personId !== null && share.amountCents > 0) ? scaled : null;
+}
+
 /**
  * Anota um conjunto de movimentos. Função pura.
  *
@@ -137,31 +155,39 @@ function firstRule(
  * 1. a minha correção manual;
  * 2. a detecção pelos fatos (`PAGAMENTO_FATURA` no cartão, resgate de
  *    aplicação, folha de pagamento);
- * 3. a regra mais nova que casa;
- * 4. os pares: débito na conta ↔ pagamento no cartão, e saída de uma conta
+ * 3. a assinatura ou receita recorrente que reconhece o movimento
+ *    ({@link matchRecurrences});
+ * 4. a regra mais nova que casa;
+ * 5. os pares: débito na conta ↔ pagamento no cartão, e saída de uma conta
  *    minha ↔ entrada em outra, com o mesmo valor e até 3 dias de distância;
- * 5. a detecção por pista fraca (descrição);
- * 6. o padrão: saída é gasto, entrada espera classificação.
+ * 6. a detecção por pista fraca (descrição);
+ * 7. o padrão: saída é gasto, entrada espera classificação.
  *
- * A categoria vem da correção manual ou da regra mais nova com categoria. A
- * pessoa só existe num recebimento (`PERSON_REPAYMENT`): a que eu disse, ou a
- * da regra mais nova que aponta uma pessoa.
+ * A categoria vem da correção manual, da recorrência ou da regra mais nova
+ * com categoria. A pessoa só existe num recebimento (`PERSON_REPAYMENT`): a
+ * que eu disse, ou a da regra mais nova que aponta uma pessoa. A recorrência
+ * só fica ligada se o movimento acabou com a classificação dela; numa
+ * assinatura, o rateio padrão vai para a anotação, já no valor do movimento.
  * Os pares exigem os dois lados no conjunto: quem chama passa todos os
  * movimentos não apagados.
  */
 export function classifyMovements(
   movements: readonly IClassifiable[],
   rulesInput: readonly IRule[],
+  recurrences: readonly IRecurrence[] = [],
 ): Map<string, IAnnotation> {
   const rules = [...rulesInput].sort(
     (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id),
   );
+  const recurrenceById = new Map(recurrences.map((r) => [r.id, r]));
+  const recognized = matchRecurrences(recurrences, movements);
   const facts = new Map<string, IDetection>();
   const ruled = new Map<string, IRule>();
   for (const movement of movements) {
     if (movement.manualClassification) continue;
     const fact = detectFromFacts(movement);
     if (fact) facts.set(movement.id, fact);
+    if (recognized.has(movement.id) && !(fact && !fact.lowConfidence)) continue;
     if (!fact || fact.lowConfidence) {
       const rule = firstRule(rules, movement, 'classification');
       if (rule) ruled.set(movement.id, rule);
@@ -170,7 +196,10 @@ export function classifyMovements(
 
   const pairs = new Map<string, IDetection>();
   const free = (movement: IClassifiable): boolean =>
-    !movement.manualClassification && !facts.has(movement.id) && !ruled.has(movement.id);
+    !movement.manualClassification &&
+    !facts.has(movement.id) &&
+    !ruled.has(movement.id) &&
+    !recognized.has(movement.id);
 
   // Pagamento de fatura: o crédito no cartão acha o débito de mesmo valor na conta.
   const cardPayments = movements.filter(
@@ -221,7 +250,8 @@ export function classifyMovements(
     const fact = facts.get(movement.id);
     const rule = ruled.get(movement.id);
     const paired = pairs.get(movement.id);
-    const categoryRule = movement.manualCategory ? null : firstRule(rules, movement, 'categoryId');
+    const match = recognized.get(movement.id);
+    const recurrence = match ? recurrenceById.get(match.recurrenceId) : undefined;
 
     let classificationRule: IRule | null = null;
     let classification: Pick<
@@ -237,6 +267,13 @@ export function classifyMovements(
       };
     } else if (fact && !fact.lowConfidence) {
       classification = { ...fact, classificationSource: 'DETECTION' };
+    } else if (recurrence) {
+      classification = {
+        classification: recurrence.kind,
+        classificationSource: 'RECURRENCE',
+        lowConfidence: false,
+        linkedMovementId: null,
+      };
     } else if (rule?.classification) {
       classificationRule = rule;
       classification = {
@@ -274,16 +311,35 @@ export function classifyMovements(
       }
     }
 
+    // A recorrência fica ligada só se o movimento acabou com a classificação dela.
+    const linked =
+      recurrence && classification.classification === recurrence.kind ? recurrence : null;
+    const recurrenceCategory = linked?.categoryId ?? null;
+    const categoryRule =
+      movement.manualCategory || recurrenceCategory
+        ? null
+        : firstRule(rules, movement, 'categoryId');
+    let categoryId: string | null = categoryRule?.categoryId ?? null;
+    let categorySource: IAnnotation['categorySource'] = categoryRule ? 'RULE' : null;
+    if (movement.manualCategory) {
+      categoryId = movement.manualCategory.categoryId;
+      categorySource = 'MANUAL';
+    } else if (recurrenceCategory) {
+      categoryId = recurrenceCategory;
+      categorySource = 'RECURRENCE';
+    }
+
     const usedRule = classificationRule ?? categoryRule ?? personRule;
     result.set(movement.id, {
       ...classification,
       personId,
       personSource,
-      categoryId: movement.manualCategory
-        ? movement.manualCategory.categoryId
-        : (categoryRule?.categoryId ?? null),
-      categorySource: movement.manualCategory ? 'MANUAL' : categoryRule ? 'RULE' : null,
+      categoryId,
+      categorySource,
       ruleId: usedRule?.id ?? null,
+      recurrenceId: linked?.id ?? null,
+      recurrenceMonth: linked ? match!.month : null,
+      split: linked?.kind === 'EXPENSE' ? scaleShares(linked.shares, movement.amountCents) : null,
     });
   }
   return result;

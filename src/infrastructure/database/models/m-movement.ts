@@ -43,6 +43,9 @@ const annotationSchema = new Schema(
     lowConfidence: { type: Boolean, required: true },
     personId: { type: Types.ObjectId, default: null },
     personSource: { type: String, enum: ANNOTATION_SOURCES, default: null },
+    recurrenceId: { type: Types.ObjectId, default: null },
+    recurrenceMonth: { type: String, default: null },
+    split: { type: [shareSchema], default: null },
   },
   { _id: false },
 );
@@ -81,5 +84,6 @@ movementSchema.index({ needsReview: 1, deletedAt: 1, date: -1 });
 movementSchema.index({ 'annotation.categoryId': 1, deletedAt: 1, date: -1 });
 // O saldo das pessoas: os recebimentos.
 movementSchema.index({ 'annotation.personId': 1, deletedAt: 1 });
+movementSchema.index({ 'annotation.recurrenceId': 1, deletedAt: 1 });
 
 export const MovementModel = model('Movement', movementSchema, 'movements');

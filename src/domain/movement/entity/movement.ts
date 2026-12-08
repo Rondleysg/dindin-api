@@ -97,6 +97,8 @@ export interface IAnnotationView {
   readonly linkedMovementId: string | null;
   readonly personId: string | null;
   readonly personSource: IAnnotationSource | null;
+  readonly recurrenceId: string | null;
+  readonly recurrenceMonth: string | null;
   readonly needsReview: boolean;
 }
 
@@ -110,6 +112,8 @@ export function toAnnotationView(annotation: IAnnotation): IAnnotationView {
     linkedMovementId: annotation.linkedMovementId,
     personId: annotation.personId,
     personSource: annotation.personSource,
+    recurrenceId: annotation.recurrenceId,
+    recurrenceMonth: annotation.recurrenceMonth,
     needsReview: needsReview(annotation),
   };
 }
@@ -141,11 +145,18 @@ export interface IMovementPurchaseView {
   readonly estimatedTotalCents: number;
 }
 
-/** O rateio do próprio movimento, sem olhar a compra. */
-export function movementSplitOf(movement: Pick<IMovement, 'manual'>): ISplitView | null {
-  return movement.manual.split
-    ? { scope: 'MOVEMENT', purchaseKey: null, shares: movement.manual.split }
-    : null;
+/**
+ * O rateio do próprio movimento, sem olhar a compra: o que eu fiz à mão ou,
+ * sem ele, o padrão da assinatura de que ele é a cobrança.
+ */
+export function movementSplitOf(
+  movement: Pick<IMovement, 'manual' | 'annotation'>,
+): ISplitView | null {
+  if (movement.manual.split) {
+    return { scope: 'MOVEMENT', purchaseKey: null, shares: movement.manual.split };
+  }
+  const fallback = movement.annotation?.split;
+  return fallback ? { scope: 'RECURRENCE', purchaseKey: null, shares: fallback } : null;
 }
 
 /**

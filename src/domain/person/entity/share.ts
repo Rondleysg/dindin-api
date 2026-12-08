@@ -8,9 +8,13 @@ export interface IShare {
   readonly amountCents: number;
 }
 
-/** O rateio de um movimento solto, ou de uma compra parcelada inteira. */
+/**
+ * O rateio de um movimento solto, de uma compra parcelada inteira, ou o
+ * padrão da assinatura de que o movimento é a cobrança (`RECURRENCE`), que
+ * vale até eu ratear o movimento à mão.
+ */
 export interface ISplitView {
-  readonly scope: 'MOVEMENT' | 'PURCHASE';
+  readonly scope: 'MOVEMENT' | 'PURCHASE' | 'RECURRENCE';
   /** Só no rateio de compra. */
   readonly purchaseKey: string | null;
   readonly shares: readonly IShare[];

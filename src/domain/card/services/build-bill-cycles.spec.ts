@@ -1,5 +1,5 @@
 import { type IBill } from '@domain/card/entity/bill';
-import { type ICycleMovement, buildBillCycles } from './build-bill-cycles';
+import { type ICycleMovement, type IExpectedCharge, buildBillCycles } from './build-bill-cycles';
 
 function bill(dueDate: string, closeDate: string, totalCents: number, id = `b-${dueDate}`): IBill {
   return {
@@ -47,6 +47,7 @@ function build(
     bills?: IBill[];
     today?: string;
     credit?: { closeDate: string | null; dueDate: string | null } | null;
+    expectedCharges?: IExpectedCharge[];
   } = {},
 ) {
   return buildBillCycles({
@@ -54,6 +55,7 @@ function build(
     movements,
     today: options.today ?? '2026-12-08',
     credit: options.credit ?? null,
+    expectedCharges: options.expectedCharges ?? [],
   });
 }
 
@@ -249,5 +251,37 @@ describe('buildBillCycles', () => {
         state: 'OPEN',
       }),
     ]);
+  });
+
+  it('a assinatura esperada entra na derivada em que vai cair, e nunca numa fechada', () => {
+    const charge = (date: string): IExpectedCharge => ({
+      recurrenceId: 'rec',
+      description: 'STREAMING',
+      date,
+      amountCents: -3_990,
+    });
+    const open = movement('2026-12-05', -1_500);
+
+    const result = build([open], {
+      expectedCharges: [
+        charge('2026-11-15'),
+        charge('2026-12-15'),
+        charge('2027-01-15'),
+        charge('2027-06-15'),
+      ],
+    });
+
+    // A de novembro cai numa fechada; a de junho, numa fatura que não existe.
+    expect(cycle(result, '2026-12').expected).toEqual([]);
+    expect(cycle(result, '2027-01')).toMatchObject({
+      expected: [charge('2026-12-15')],
+      totalCents: 1_500 + 3_990,
+    });
+    expect(cycle(result, '2027-02')).toMatchObject({
+      state: 'FUTURE',
+      expected: [charge('2027-01-15')],
+      totalCents: 3_990,
+    });
+    expect(result.cycles.map((c) => c.month)).not.toContain('2027-07');
   });
 });
