@@ -51,12 +51,21 @@ const MAX_TEXT = 120;
 const annotationFields = {
   classification: z.union([z.enum(CLASSIFICATIONS), z.literal(AUTO)]).optional(),
   categoryId: z.union([objectId, z.literal(AUTO), z.null()]).optional(),
+  personId: z.union([objectId, z.literal(AUTO)]).optional(),
 };
 
-function hasSomething(body: { classification?: unknown; categoryId?: unknown }): boolean {
-  return body.classification !== undefined || body.categoryId !== undefined;
+function hasSomething(body: {
+  classification?: unknown;
+  categoryId?: unknown;
+  personId?: unknown;
+}): boolean {
+  return (
+    body.classification !== undefined ||
+    body.categoryId !== undefined ||
+    body.personId !== undefined
+  );
 }
-const NOTHING_TO_CHANGE = { message: 'Informe a classificação ou a categoria' };
+const NOTHING_TO_CHANGE = { message: 'Informe a classificação, a categoria ou a pessoa' };
 
 export const annotateMovementSchema = z
   .object({
@@ -93,5 +102,6 @@ export const createManualMovementSchema = z.object({
   description: z.string().trim().min(1).max(MAX_TEXT),
   classification: z.enum(CLASSIFICATIONS).optional(),
   categoryId: objectId.optional(),
+  personId: objectId.optional(),
 });
 export type ICreateManualMovementBody = z.infer<typeof createManualMovementSchema>;

@@ -53,6 +53,7 @@ export class ReclassifyService {
       counterpartyName: movement.counterpartyName,
       manualClassification: movement.manual.classification,
       manualCategory: movement.manual.category,
+      manualPerson: movement.manual.person,
     }));
     const annotations = classifyMovements(classifiable, rules);
 

@@ -1,7 +1,9 @@
 import { NotFoundError } from '@shared/errors';
 import { toCivilDate } from '@shared/time/civil-date';
 import { defaultAnnotation } from '@domain/classification/entity/annotation';
-import { type IMovement, toMovementView } from '@domain/movement/entity/movement';
+import { type IMovement, movementSplitOf, toMovementView } from '@domain/movement/entity/movement';
+import { type IPurchaseSplit, type ISplitView } from '@domain/person/entity/share';
+import { type IPurchaseSplitRepository } from '@domain/person/repository/i-purchase-split-repository';
 import { type IMovementRepository } from '@domain/movement/repository/i-movement-repository';
 import {
   type AccountService,
@@ -68,7 +70,31 @@ function cardViewOf(account: IAccountListItem, cycles: readonly IBillCycle[]): I
   };
 }
 
-function purchaseViewOf(purchase: IPurchase, cycles: readonly IBillCycle[]): IPurchaseView {
+function purchaseSplitView(split: IPurchaseSplit | undefined): ISplitView | null {
+  return split ? { scope: 'PURCHASE', purchaseKey: split.purchaseKey, shares: split.shares } : null;
+}
+
+/**
+ * Quando vence cada coisa de um cartão: o que o rateio precisa para saber
+ * quando a parte de cada pessoa vence.
+ */
+export interface ICardSchedule {
+  readonly accountId: string;
+  /** Movimento → vencimento da fatura em que ele caiu (ou a data dele, se não caiu em nenhuma). */
+  readonly dueDateOfMovement: ReadonlyMap<string, string>;
+  /** Competência → vencimento. */
+  readonly dueDateOfMonth: ReadonlyMap<string, string>;
+  /** Todas as compras parceladas do cartão, com as parcelas projetadas. */
+  readonly purchases: readonly IPurchaseView[];
+  /** Movimento → chave da compra de que ele é parcela. */
+  readonly purchaseKeyOf: ReadonlyMap<string, string>;
+}
+
+function purchaseViewOf(
+  purchase: IPurchase,
+  cycles: readonly IBillCycle[],
+  split: IPurchaseSplit | undefined,
+): IPurchaseView {
   const monthOf = new Map<string, string>();
   for (const cycle of cycles) for (const id of cycle.movementIds) monthOf.set(id, cycle.month);
   const projected = cycles.flatMap((cycle) =>
@@ -103,6 +129,7 @@ function purchaseViewOf(purchase: IPurchase, cycles: readonly IBillCycle[]): IPu
       installments.reduce((sum, i) => sum + i.amountCents, 0) +
       Math.max(0, missing) * last.amountCents,
     installments,
+    split: purchaseSplitView(split),
   };
 }
 
@@ -116,6 +143,7 @@ export class CardService {
       readonly accountService: AccountService;
       readonly billRepository: IBillRepository;
       readonly movementRepository: IMovementRepository;
+      readonly purchaseSplitRepository: IPurchaseSplitRepository;
       readonly today?: () => string;
     },
   ) {}
@@ -148,16 +176,23 @@ export class CardService {
     for (const purchase of result.purchases) {
       for (const i of purchase.installments) purchaseOf.set(i.movementId, purchase);
     }
+    const splits = await this.splitsOf(card.id);
     const byId = new Map(movements.map((m) => [m.id, m]));
     const items: IBillItemView[] = [
       ...cycle.movementIds
         .map((id) => byId.get(id)!)
         .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id))
-        .map((movement) => ({
-          kind: 'MOVEMENT' as const,
-          movement: toMovementView(movement),
-          purchaseKey: purchaseOf.get(movement.id)?.key ?? null,
-        })),
+        .map((movement) => {
+          const key = purchaseOf.get(movement.id)?.key ?? null;
+          return {
+            kind: 'MOVEMENT' as const,
+            movement: toMovementView(
+              movement,
+              key ? purchaseSplitView(splits.get(key)) : movementSplitOf(movement),
+            ),
+            purchaseKey: key,
+          };
+        }),
       ...cycle.projected.map((p) => ({
         kind: 'PROJECTED' as const,
         purchaseKey: p.purchaseKey,
@@ -175,8 +210,39 @@ export class CardService {
       items,
       purchases: result.purchases
         .filter((p) => keys.has(p.key))
-        .map((p) => purchaseViewOf(p, result.cycles)),
+        .map((p) => purchaseViewOf(p, result.cycles, splits.get(p.key))),
     };
+  }
+
+  /** O calendário de um cartão, ou `null` se a conta não é cartão. */
+  async scheduleOf(accountId: string): Promise<ICardSchedule | null> {
+    const card = (await this.cards()).find((account) => account.id === accountId);
+    if (!card) return null;
+    const [{ result, movements }, splits] = await Promise.all([
+      this.cyclesOf(card),
+      this.splitsOf(card.id),
+    ]);
+    const dueDateOfMonth = new Map(result.cycles.map((c) => [c.month, c.dueDate]));
+    const dueDateOfMovement = new Map(movements.map((m) => [m.id, m.date]));
+    for (const cycle of result.cycles) {
+      for (const id of cycle.movementIds) dueDateOfMovement.set(id, cycle.dueDate);
+    }
+    const purchaseKeyOf = new Map<string, string>();
+    for (const purchase of result.purchases) {
+      for (const i of purchase.installments) purchaseKeyOf.set(i.movementId, purchase.key);
+    }
+    return {
+      accountId: card.id,
+      dueDateOfMovement,
+      dueDateOfMonth,
+      purchases: result.purchases.map((p) => purchaseViewOf(p, result.cycles, splits.get(p.key))),
+      purchaseKeyOf,
+    };
+  }
+
+  private async splitsOf(accountId: string): Promise<Map<string, IPurchaseSplit>> {
+    const splits = await this.deps.purchaseSplitRepository.listByAccount(accountId);
+    return new Map(splits.map((split) => [split.purchaseKey, split]));
   }
 
   private async cards(): Promise<readonly IAccountListItem[]> {

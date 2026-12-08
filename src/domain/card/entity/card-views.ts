@@ -1,3 +1,4 @@
+import { type ISplitView } from '@domain/person/entity/share';
 import { type IMovementView } from '@domain/movement/entity/movement';
 import { type IBillCharge } from './bill';
 
@@ -70,6 +71,8 @@ export interface IPurchaseView {
   /** Reais + projetadas + as anteriores à primeira vista, pelo valor da última. Sinal do movimento. */
   readonly estimatedTotalCents: number;
   readonly installments: readonly IPurchaseInstallmentView[];
+  /** O rateio da compra, que vale para todas as parcelas. */
+  readonly split: ISplitView | null;
 }
 
 export interface IBillDetailView {

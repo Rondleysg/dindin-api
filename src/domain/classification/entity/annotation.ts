@@ -38,6 +38,9 @@ export interface IAnnotation {
   readonly linkedMovementId: string | null;
   /** Detecção por pista fraca: entra na fila de revisão até eu confirmar. */
   readonly lowConfidence: boolean;
+  /** Num recebimento de pessoa (`PERSON_REPAYMENT`), quem pagou. */
+  readonly personId: string | null;
+  readonly personSource: IAnnotationSource | null;
 }
 
 /**
@@ -45,6 +48,8 @@ export interface IAnnotation {
  * confiança que ninguém confirmou.
  */
 export function needsReview(annotation: IAnnotation): boolean {
+  // Recebimento sem pessoa não entra em saldo nenhum: falta dizer de quem é.
+  if (annotation.classification === 'PERSON_REPAYMENT' && annotation.personId === null) return true;
   if (annotation.classificationSource === 'MANUAL') return false;
   return annotation.classification === 'UNCLASSIFIED' || annotation.lowConfidence;
 }
@@ -59,6 +64,8 @@ export function defaultAnnotation(amountCents: number): IAnnotation {
     ruleId: null,
     linkedMovementId: null,
     lowConfidence: false,
+    personId: null,
+    personSource: null,
   };
 }
 
@@ -70,6 +77,8 @@ export function sameAnnotation(a: IAnnotation, b: IAnnotation): boolean {
     a.categorySource === b.categorySource &&
     a.ruleId === b.ruleId &&
     a.linkedMovementId === b.linkedMovementId &&
-    a.lowConfidence === b.lowConfidence
+    a.lowConfidence === b.lowConfidence &&
+    a.personId === b.personId &&
+    a.personSource === b.personSource
   );
 }

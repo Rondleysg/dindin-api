@@ -7,6 +7,14 @@ const installmentSchema = new Schema(
   { _id: false },
 );
 
+const shareSchema = new Schema(
+  {
+    personId: { type: Types.ObjectId, default: null },
+    amountCents: { type: Number, required: true },
+  },
+  { _id: false },
+);
+
 const manualSchema = new Schema(
   {
     classification: { type: String, enum: CLASSIFICATIONS, default: null },
@@ -14,6 +22,12 @@ const manualSchema = new Schema(
       type: new Schema({ categoryId: { type: Types.ObjectId, default: null } }, { _id: false }),
       default: null,
     },
+    person: {
+      type: new Schema({ personId: { type: Types.ObjectId, default: null } }, { _id: false }),
+      default: null,
+    },
+    // `null` = sem rateio. Pessoa `null` = a minha parte.
+    split: { type: [shareSchema], default: null },
   },
   { _id: false },
 );
@@ -27,6 +41,8 @@ const annotationSchema = new Schema(
     ruleId: { type: Types.ObjectId, default: null },
     linkedMovementId: { type: Types.ObjectId, default: null },
     lowConfidence: { type: Boolean, required: true },
+    personId: { type: Types.ObjectId, default: null },
+    personSource: { type: String, enum: ANNOTATION_SOURCES, default: null },
   },
   { _id: false },
 );
@@ -63,5 +79,7 @@ movementSchema.index({ deletedAt: 1, date: -1, occurredAt: -1, _id: -1 });
 movementSchema.index({ accountId: 1, deletedAt: 1, date: -1 });
 movementSchema.index({ needsReview: 1, deletedAt: 1, date: -1 });
 movementSchema.index({ 'annotation.categoryId': 1, deletedAt: 1, date: -1 });
+// O saldo das pessoas: os recebimentos.
+movementSchema.index({ 'annotation.personId': 1, deletedAt: 1 });
 
 export const MovementModel = model('Movement', movementSchema, 'movements');

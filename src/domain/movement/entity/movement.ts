@@ -6,6 +6,7 @@ import {
   defaultAnnotation,
   needsReview,
 } from '@domain/classification/entity/annotation';
+import { type IShare, type ISplitView } from '@domain/person/entity/share';
 
 export const MOVEMENT_STATUSES = ['PENDING', 'POSTED'] as const;
 export type IMovementStatus = (typeof MOVEMENT_STATUSES)[number];
@@ -60,6 +61,13 @@ export interface IManualAnnotation {
   readonly classification: IClassification | null;
   /** `{ categoryId: null }` = "sem categoria", escolhido por mim. */
   readonly category: { readonly categoryId: string | null } | null;
+  /** Num recebimento, de quem é. */
+  readonly person: { readonly personId: string | null } | null;
+  /**
+   * O rateio de um movimento solto. O de uma parcela mora na compra
+   * (`IPurchaseSplit`), para valer para todas.
+   */
+  readonly split: readonly IShare[] | null;
 }
 
 /** Prefixo do `providerTransactionId` de um lançamento que eu digitei. */
@@ -87,6 +95,8 @@ export interface IAnnotationView {
   readonly categorySource: IAnnotationSource | null;
   readonly ruleId: string | null;
   readonly linkedMovementId: string | null;
+  readonly personId: string | null;
+  readonly personSource: IAnnotationSource | null;
   readonly needsReview: boolean;
 }
 
@@ -98,6 +108,8 @@ export function toAnnotationView(annotation: IAnnotation): IAnnotationView {
     categorySource: annotation.categorySource,
     ruleId: annotation.ruleId,
     linkedMovementId: annotation.linkedMovementId,
+    personId: annotation.personId,
+    personSource: annotation.personSource,
     needsReview: needsReview(annotation),
   };
 }
@@ -116,9 +128,25 @@ export interface IMovementView {
   readonly billId: string | null;
   readonly isManual: boolean;
   readonly annotation: IAnnotationView;
+  /** O rateio que vale para este movimento: o dele, ou o da compra de que ele é parcela. */
+  readonly split: ISplitView | null;
 }
 
-export function toMovementView(movement: IMovement): IMovementView {
+/** O rateio do próprio movimento, sem olhar a compra. */
+export function movementSplitOf(movement: Pick<IMovement, 'manual'>): ISplitView | null {
+  return movement.manual.split
+    ? { scope: 'MOVEMENT', purchaseKey: null, shares: movement.manual.split }
+    : null;
+}
+
+/**
+ * `split` é o rateio que vale, quando quem chama já sabe (o de uma compra);
+ * sem ele, o do próprio movimento.
+ */
+export function toMovementView(
+  movement: IMovement,
+  split: ISplitView | null = movementSplitOf(movement),
+): IMovementView {
   return {
     id: movement.id,
     accountId: movement.accountId,
@@ -132,6 +160,7 @@ export function toMovementView(movement: IMovement): IMovementView {
     billId: movement.billId,
     isManual: isManualMovement(movement),
     annotation: toAnnotationView(movement.annotation ?? defaultAnnotation(movement.amountCents)),
+    split,
   };
 }
 

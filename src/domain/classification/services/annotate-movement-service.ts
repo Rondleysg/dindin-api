@@ -15,6 +15,7 @@ import {
 import { matchableText } from '../entity/text';
 import { type ICategoryRepository } from '../repository/i-category-repository';
 import { type IRuleRepository } from '../repository/i-rule-repository';
+import { type IPersonRepository } from '@domain/person/repository/i-person-repository';
 import { type ReclassifyService } from './reclassify-service';
 
 /** `'AUTO'` desfaz a correção manual e devolve o campo ao automático. */
@@ -24,6 +25,11 @@ export interface IAnnotationInput {
   readonly classification?: IClassification | typeof AUTO;
   /** Id da categoria; `null` = "sem categoria", escolhido por mim; ou {@link AUTO}. */
   readonly categoryId?: string | null;
+  /**
+   * Quem pagou, num recebimento de pessoa; ou {@link AUTO}. Uma pessoa sem
+   * classificação junto marca o movimento como `PERSON_REPAYMENT`.
+   */
+  readonly personId?: string;
 }
 
 export interface IAnnotateInput extends IAnnotationInput {
@@ -35,6 +41,7 @@ export interface IAnnotateDeps {
   readonly movementRepository: IMovementRepository;
   readonly categoryRepository: ICategoryRepository;
   readonly ruleRepository: IRuleRepository;
+  readonly personRepository: IPersonRepository;
   readonly reclassifyService: ReclassifyService;
 }
 
@@ -54,16 +61,23 @@ export class AnnotateMovementService {
     const { movementRepository, ruleRepository, reclassifyService } = this.deps;
     const movement = await movementRepository.findById(id);
     if (!movement) throw new NotFoundError('Movimento não encontrado');
-    await this.assertCategory(input.categoryId);
+    await this.assertInput(input);
 
     let rule: IRuleView | null = null;
     if (input.rule) {
-      const classification =
-        input.classification && input.classification !== AUTO ? input.classification : null;
+      const personId = input.personId && input.personId !== AUTO ? input.personId : null;
+      const classification = personId
+        ? 'PERSON_REPAYMENT'
+        : input.classification && input.classification !== AUTO
+          ? input.classification
+          : null;
       const categoryId =
         typeof input.categoryId === 'string' && input.categoryId !== AUTO ? input.categoryId : null;
       if (classification === null && categoryId === null) {
         throw invalid('rule', 'A regra precisa de uma classificação ou de uma categoria');
+      }
+      if (personId && movement.amountCents < 0) {
+        throw invalid('rule', 'Regra de pessoa só vale para entrada');
       }
       const contains = matchableText(input.rule.contains);
       if (contains.length < MIN_RULE_PATTERN) {
@@ -75,6 +89,7 @@ export class AnnotateMovementService {
         direction: movement.amountCents < 0 ? ('OUT' as const) : ('IN' as const),
         classification,
         categoryId,
+        personId,
       };
       if (!ruleMatches({ ...draft, id: '', createdAt: now }, movement)) {
         throw invalid('rule.contains', 'O trecho precisa aparecer neste lançamento');
@@ -92,18 +107,28 @@ export class AnnotateMovementService {
   /** A mesma correção em vários movimentos. Ids desconhecidos são ignorados. */
   async executeMany(ids: readonly string[], input: IAnnotationInput): Promise<{ updated: number }> {
     const { movementRepository, reclassifyService } = this.deps;
-    await this.assertCategory(input.categoryId);
+    await this.assertInput(input);
     const existing = await movementRepository.existingIds(ids);
     await movementRepository.setManual(existing, toManualPatch(input));
     await reclassifyService.execute();
     return { updated: existing.length };
   }
 
-  private async assertCategory(categoryId: IAnnotationInput['categoryId']): Promise<void> {
-    if (typeof categoryId !== 'string' || categoryId === AUTO) return;
-    const category = await this.deps.categoryRepository.findById(categoryId);
-    if (!category) throw invalid('categoryId', 'Categoria não encontrada');
-    if (category.archivedAt) throw invalid('categoryId', 'Essa categoria está arquivada');
+  private async assertInput(input: IAnnotationInput): Promise<void> {
+    const { categoryId, personId, classification } = input;
+    if (typeof categoryId === 'string' && categoryId !== AUTO) {
+      const category = await this.deps.categoryRepository.findById(categoryId);
+      if (!category) throw invalid('categoryId', 'Categoria não encontrada');
+      if (category.archivedAt) throw invalid('categoryId', 'Essa categoria está arquivada');
+    }
+    if (personId !== undefined && personId !== AUTO) {
+      if (classification !== undefined && classification !== 'PERSON_REPAYMENT') {
+        throw invalid('personId', 'Pessoa só em recebimento de pessoa');
+      }
+      const person = await this.deps.personRepository.findById(personId);
+      if (!person) throw invalid('personId', 'Pessoa não encontrada');
+      if (person.archivedAt) throw invalid('personId', `${person.name} está arquivada`);
+    }
   }
 }
 
@@ -114,6 +139,15 @@ function toManualPatch(input: IAnnotationInput): IManualPatch {
       : {}),
     ...(input.categoryId !== undefined
       ? { category: input.categoryId === AUTO ? null : { categoryId: input.categoryId } }
+      : {}),
+    ...(input.personId !== undefined
+      ? { person: input.personId === AUTO ? null : { personId: input.personId } }
+      : {}),
+    // Escolher a pessoa é dizer que é recebimento dela.
+    ...(input.personId !== undefined &&
+    input.personId !== AUTO &&
+    input.classification === undefined
+      ? { classification: 'PERSON_REPAYMENT' as const }
       : {}),
   };
 }

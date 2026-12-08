@@ -17,17 +17,25 @@ import {
   type IUpsertResult,
 } from '@domain/movement/repository/i-movement-repository';
 import { type IAnnotation, needsReview } from '@domain/classification/entity/annotation';
+import { type IShare } from '@domain/person/entity/share';
 import { MovementModel } from '@infrastructure/database/models/m-movement';
 
 type IId = { toString(): string };
 
 interface IAnnotationRecord extends Omit<
   IAnnotation,
-  'categoryId' | 'ruleId' | 'linkedMovementId'
+  'categoryId' | 'ruleId' | 'linkedMovementId' | 'personId' | 'personSource'
 > {
   categoryId: IId | null;
   ruleId: IId | null;
   linkedMovementId: IId | null;
+  personId?: IId | null;
+  personSource?: IAnnotation['personSource'];
+}
+
+interface IShareRecord {
+  personId: IId | null;
+  amountCents: number;
 }
 
 interface IMovementRecord extends Omit<IMovementFacts, 'installment'> {
@@ -38,6 +46,8 @@ interface IMovementRecord extends Omit<IMovementFacts, 'installment'> {
   manual?: {
     classification?: IManualAnnotation['classification'];
     category?: { categoryId?: IId | null } | null;
+    person?: { personId?: IId | null } | null;
+    split?: IShareRecord[] | null;
   } | null;
   annotation?: IAnnotationRecord | null;
   deletedAt: Date | null;
@@ -59,7 +69,23 @@ function toAnnotation(record: IAnnotationRecord): IAnnotation {
     ruleId: idOrNull(record.ruleId),
     linkedMovementId: idOrNull(record.linkedMovementId),
     lowConfidence: record.lowConfidence,
+    personId: idOrNull(record.personId),
+    personSource: record.personSource ?? null,
   };
+}
+
+function toShares(records: readonly IShareRecord[]): IShare[] {
+  return records.map((share) => ({
+    personId: idOrNull(share.personId),
+    amountCents: share.amountCents,
+  }));
+}
+
+function toShareRecords(shares: readonly IShare[]): Record<string, unknown>[] {
+  return shares.map((share) => ({
+    personId: objectIdOrNull(share.personId),
+    amountCents: share.amountCents,
+  }));
 }
 
 function toMovement(record: IMovementRecord): IMovement {
@@ -87,6 +113,8 @@ function toMovement(record: IMovementRecord): IMovement {
       category: record.manual?.category
         ? { categoryId: idOrNull(record.manual.category.categoryId) }
         : null,
+      person: record.manual?.person ? { personId: idOrNull(record.manual.person.personId) } : null,
+      split: record.manual?.split ? toShares(record.manual.split) : null,
     },
     annotation: record.annotation ? toAnnotation(record.annotation) : null,
     deletedAt: record.deletedAt ?? null,
@@ -99,6 +127,7 @@ function toAnnotationRecord(annotation: IAnnotation): Record<string, unknown> {
     categoryId: objectIdOrNull(annotation.categoryId),
     ruleId: objectIdOrNull(annotation.ruleId),
     linkedMovementId: objectIdOrNull(annotation.linkedMovementId),
+    personId: objectIdOrNull(annotation.personId),
   };
 }
 
@@ -290,11 +319,41 @@ export class MovementRepository implements IMovementRepository {
         ? { categoryId: objectIdOrNull(patch.category.categoryId) }
         : null;
     }
+    if (patch.person !== undefined) {
+      set['manual.person'] = patch.person
+        ? { personId: objectIdOrNull(patch.person.personId) }
+        : null;
+    }
     if (Object.keys(set).length === 0) return;
     await MovementModel.updateMany(
       { _id: { $in: validObjectIds(ids) }, deletedAt: null },
       { $set: set },
     );
+  }
+
+  async setSplit(id: string, shares: readonly IShare[] | null): Promise<void> {
+    if (!isValidObjectId(id)) return;
+    await MovementModel.updateOne(
+      { _id: id, deletedAt: null },
+      { $set: { 'manual.split': shares ? toShareRecords(shares) : null } },
+    );
+  }
+
+  async listWithSplit(): Promise<readonly IMovement[]> {
+    const records = await MovementModel.find({
+      deletedAt: null,
+      'manual.split.0': { $exists: true },
+    }).lean<IMovementRecord[]>();
+    return records.map(toMovement);
+  }
+
+  async listRepayments(): Promise<readonly IMovement[]> {
+    const records = await MovementModel.find({
+      deletedAt: null,
+      'annotation.classification': 'PERSON_REPAYMENT',
+      'annotation.personId': { $ne: null },
+    }).lean<IMovementRecord[]>();
+    return records.map(toMovement);
   }
 
   async createManual(movement: INewManualMovement, now: Date): Promise<IMovement> {
@@ -321,6 +380,10 @@ export class MovementRepository implements IMovementRepository {
         category: movement.manual.category
           ? { categoryId: objectIdOrNull(movement.manual.category.categoryId) }
           : null,
+        person: movement.manual.person
+          ? { personId: objectIdOrNull(movement.manual.person.personId) }
+          : null,
+        split: null,
       },
     });
     return toMovement(record.toObject<IMovementRecord>());

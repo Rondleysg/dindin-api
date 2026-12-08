@@ -3,9 +3,10 @@ import { type INewRule, type IRule } from '@domain/classification/entity/rule';
 import { type IRuleRepository } from '@domain/classification/repository/i-rule-repository';
 import { RuleModel } from '@infrastructure/database/models/m-rule';
 
-interface IRuleRecord extends Omit<IRule, 'id' | 'categoryId'> {
+interface IRuleRecord extends Omit<IRule, 'id' | 'categoryId' | 'personId'> {
   _id: { toString(): string };
   categoryId: { toString(): string } | null;
+  personId?: { toString(): string } | null;
 }
 
 function toRule(record: IRuleRecord): IRule {
@@ -16,6 +17,7 @@ function toRule(record: IRuleRecord): IRule {
     direction: record.direction,
     classification: record.classification ?? null,
     categoryId: record.categoryId?.toString() ?? null,
+    personId: record.personId?.toString() ?? null,
     createdAt: record.createdAt,
   };
 }
@@ -30,6 +32,7 @@ export class RuleRepository implements IRuleRepository {
     const record = await RuleModel.create({
       ...rule,
       categoryId: rule.categoryId === null ? null : new Types.ObjectId(rule.categoryId),
+      personId: rule.personId === null ? null : new Types.ObjectId(rule.personId),
       createdAt: now,
       updatedAt: now,
     });

@@ -19,6 +19,13 @@ import { AccountController } from '@application/controllers/account-controller';
 import { CategoryController } from '@application/controllers/category-controller';
 import { RuleController } from '@application/controllers/rule-controller';
 import { CardController } from '@application/controllers/card-controller';
+import { PersonController } from '@application/controllers/person-controller';
+import { PersonService } from '@domain/person/services/person-service';
+import { SplitService } from '@domain/person/services/split-service';
+import { SettingsService } from '@domain/person/services/settings-service';
+import { PersonRepository } from '@infrastructure/database/repositories/person-repository';
+import { SettingsRepository } from '@infrastructure/database/repositories/settings-repository';
+import { PurchaseSplitRepository } from '@infrastructure/database/repositories/purchase-split-repository';
 import { ConnectionRepository } from '@infrastructure/database/repositories/connection-repository';
 import { AccountRepository } from '@infrastructure/database/repositories/account-repository';
 import { MovementRepository } from '@infrastructure/database/repositories/movement-repository';
@@ -52,7 +59,7 @@ export function createDefaultOpenFinanceProvider(): IOpenFinanceProvider {
 }
 
 /**
- * Conexões, contas, extrato, classificação, cartões e faturas: os módulos que dividem os mesmos
+ * Conexões, contas, extrato, classificação, cartões, faturas e pessoas: os módulos que dividem os mesmos
  * repositórios e o mesmo reclassificador.
  */
 export function createOpenFinanceModule(deps: {
@@ -66,6 +73,9 @@ export function createOpenFinanceModule(deps: {
   const categoryRepository = new CategoryRepository();
   const ruleRepository = new RuleRepository();
   const billRepository = new BillRepository();
+  const personRepository = new PersonRepository();
+  const settingsRepository = new SettingsRepository();
+  const purchaseSplitRepository = new PurchaseSplitRepository();
 
   // Um só: é ele que põe as reclassificações em fila.
   const reclassifyService = new ReclassifyService({
@@ -87,6 +97,12 @@ export function createOpenFinanceModule(deps: {
   });
 
   const accountService = new AccountService({ accountRepository, connectionRepository });
+  const cardService = new CardService({
+    accountService,
+    billRepository,
+    movementRepository,
+    purchaseSplitRepository,
+  });
 
   return [
     new ConnectionController({
@@ -105,17 +121,19 @@ export function createOpenFinanceModule(deps: {
       authMiddleware,
     }),
     new MovementController({
-      listMovementsService: new ListMovementsService({ movementRepository }),
+      listMovementsService: new ListMovementsService({ movementRepository, cardService }),
       annotateMovementService: new AnnotateMovementService({
         movementRepository,
         categoryRepository,
         ruleRepository,
+        personRepository,
         reclassifyService,
       }),
       manualMovementService: new ManualMovementService({
         movementRepository,
         accountRepository,
         categoryRepository,
+        personRepository,
         reclassifyService,
       }),
       authMiddleware,
@@ -128,8 +146,24 @@ export function createOpenFinanceModule(deps: {
       ruleService: new RuleService({ ruleRepository, reclassifyService }),
       authMiddleware,
     }),
-    new CardController({
-      cardService: new CardService({ accountService, billRepository, movementRepository }),
+    new CardController({ cardService, authMiddleware }),
+    new PersonController({
+      personService: new PersonService({
+        personRepository,
+        settingsRepository,
+        movementRepository,
+        accountRepository,
+        purchaseSplitRepository,
+        cardService,
+      }),
+      splitService: new SplitService({
+        movementRepository,
+        accountRepository,
+        personRepository,
+        purchaseSplitRepository,
+        cardService,
+      }),
+      settingsService: new SettingsService({ settingsRepository }),
       authMiddleware,
     }),
   ];
