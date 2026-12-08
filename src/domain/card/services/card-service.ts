@@ -17,7 +17,12 @@ import {
   type ICardView,
   type IPurchaseView,
 } from '@domain/card/entity/card-views';
-import { type IBillCycle, type IBillCycles, buildBillCycles } from './build-bill-cycles';
+import {
+  type IBillCycle,
+  type IBillCycles,
+  type IExpectedCharge,
+  buildBillCycles,
+} from './build-bill-cycles';
 import { type IPurchase } from './group-installments';
 
 const CARD_NOT_FOUND = 'Cartão não encontrado';
@@ -28,7 +33,12 @@ const CARD_NOT_FOUND = 'Cartão não encontrado';
  */
 function visible(cycles: readonly IBillCycle[]): IBillCycle[] {
   return cycles.filter(
-    (c) => c.bill || c.state === 'OPEN' || c.movementIds.length > 0 || c.projected.length > 0,
+    (c) =>
+      c.bill ||
+      c.state === 'OPEN' ||
+      c.movementIds.length > 0 ||
+      c.projected.length > 0 ||
+      c.expected.length > 0,
   );
 }
 
@@ -47,6 +57,7 @@ function summaryOf(cycle: IBillCycle): IBillSummaryView {
     payment: cycle.payment,
     movementCount: cycle.movementIds.length,
     projectedCount: cycle.projected.length,
+    expectedCount: cycle.expected.length,
   };
 }
 
@@ -144,6 +155,8 @@ export class CardService {
       readonly billRepository: IBillRepository;
       readonly movementRepository: IMovementRepository;
       readonly purchaseSplitRepository: IPurchaseSplitRepository;
+      /** As assinaturas do cartão que ainda vão cobrar. */
+      readonly expectedChargesOf?: (accountId: string) => Promise<readonly IExpectedCharge[]>;
       readonly today?: () => string;
     },
   ) {}
@@ -211,8 +224,19 @@ export class CardService {
         amountCents: p.amountCents,
         installment: { number: p.number, total: p.total },
       })),
+      ...cycle.expected.map((c) => ({
+        kind: 'EXPECTED' as const,
+        recurrenceId: c.recurrenceId,
+        description: c.description,
+        date: c.date,
+        amountCents: c.amountCents,
+      })),
     ];
-    const keys = new Set(items.map((item) => item.purchaseKey).filter((key) => key !== null));
+    const keys = new Set(
+      items.flatMap((item) =>
+        item.kind !== 'EXPECTED' && item.purchaseKey ? [item.purchaseKey] : [],
+      ),
+    );
     return {
       card: cardViewOf(card, result.cycles),
       bill: summaryOf(cycle),
@@ -268,9 +292,10 @@ export class CardService {
   private async cyclesOf(
     card: IAccountListItem,
   ): Promise<{ result: IBillCycles; movements: readonly IMovement[] }> {
-    const [bills, movements] = await Promise.all([
+    const [bills, movements, expectedCharges] = await Promise.all([
       this.deps.billRepository.listByAccount(card.id),
       this.deps.movementRepository.listActiveByAccount(card.id),
+      this.deps.expectedChargesOf?.(card.id) ?? [],
     ]);
     const result = buildBillCycles({
       bills,
@@ -282,6 +307,7 @@ export class CardService {
       credit: card.credit
         ? { closeDate: card.credit.closeDate, dueDate: card.credit.dueDate }
         : null,
+      expectedCharges,
     });
     return { result, movements };
   }

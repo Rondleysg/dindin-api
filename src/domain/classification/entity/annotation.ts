@@ -1,3 +1,5 @@
+import { type IShare } from '@domain/person/entity/share';
+
 /**
  * Como um movimento conta. Cada movimento conta em exatamente um lugar:
  * gasto, receita, recebimento de pessoa, ou nenhum (transferência minha,
@@ -19,7 +21,7 @@ export type IClassification = (typeof CLASSIFICATIONS)[number];
  * De onde veio cada campo da anotação, do mais fraco para o mais forte. A
  * correção manual nunca é sobrescrita por regra nem por detecção.
  */
-export const ANNOTATION_SOURCES = ['DEFAULT', 'DETECTION', 'RULE', 'MANUAL'] as const;
+export const ANNOTATION_SOURCES = ['DEFAULT', 'DETECTION', 'RULE', 'RECURRENCE', 'MANUAL'] as const;
 export type IAnnotationSource = (typeof ANNOTATION_SOURCES)[number];
 
 /**
@@ -41,6 +43,15 @@ export interface IAnnotation {
   /** Num recebimento de pessoa (`PERSON_REPAYMENT`), quem pagou. */
   readonly personId: string | null;
   readonly personSource: IAnnotationSource | null;
+  /** A assinatura ou receita recorrente de que ele é a ocorrência. */
+  readonly recurrenceId: string | null;
+  /** O mês da ocorrência (`YYYY-MM`), que pode não ser o da data. */
+  readonly recurrenceMonth: string | null;
+  /**
+   * O rateio padrão da assinatura, já no valor deste movimento. Vale enquanto
+   * eu não ratear o movimento à mão.
+   */
+  readonly split: readonly IShare[] | null;
 }
 
 /**
@@ -66,6 +77,9 @@ export function defaultAnnotation(amountCents: number): IAnnotation {
     lowConfidence: false,
     personId: null,
     personSource: null,
+    recurrenceId: null,
+    recurrenceMonth: null,
+    split: null,
   };
 }
 
@@ -79,6 +93,19 @@ export function sameAnnotation(a: IAnnotation, b: IAnnotation): boolean {
     a.linkedMovementId === b.linkedMovementId &&
     a.lowConfidence === b.lowConfidence &&
     a.personId === b.personId &&
-    a.personSource === b.personSource
+    a.personSource === b.personSource &&
+    a.recurrenceId === b.recurrenceId &&
+    a.recurrenceMonth === b.recurrenceMonth &&
+    sameShares(a.split, b.split)
+  );
+}
+
+function sameShares(a: readonly IShare[] | null, b: readonly IShare[] | null): boolean {
+  if (a === null || b === null) return a === b;
+  return (
+    a.length === b.length &&
+    a.every(
+      (share, i) => share.personId === b[i]!.personId && share.amountCents === b[i]!.amountCents,
+    )
   );
 }

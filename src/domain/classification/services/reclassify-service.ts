@@ -4,6 +4,7 @@ import {
   type IMovementRepository,
 } from '@domain/movement/repository/i-movement-repository';
 import { type IRuleRepository } from '@domain/classification/repository/i-rule-repository';
+import { type IRecurrenceRepository } from '@domain/recurrence/repository/i-recurrence-repository';
 import { sameAnnotation } from '../entity/annotation';
 import { classifyMovements, type IClassifiable } from './classify-movements';
 
@@ -11,6 +12,7 @@ export interface IReclassifyDeps {
   readonly movementRepository: IMovementRepository;
   readonly accountRepository: IAccountRepository;
   readonly ruleRepository: IRuleRepository;
+  readonly recurrenceRepository: IRecurrenceRepository;
 }
 
 /**
@@ -34,10 +36,11 @@ export class ReclassifyService {
   }
 
   private async run(): Promise<number> {
-    const [movements, accounts, rules] = await Promise.all([
+    const [movements, accounts, rules, recurrences] = await Promise.all([
       this.deps.movementRepository.listActive(),
       this.deps.accountRepository.listAll(),
       this.deps.ruleRepository.list(),
+      this.deps.recurrenceRepository.list(),
     ]);
     const accountType = new Map(accounts.map((account) => [account.id, account.type]));
 
@@ -55,7 +58,7 @@ export class ReclassifyService {
       manualCategory: movement.manual.category,
       manualPerson: movement.manual.person,
     }));
-    const annotations = classifyMovements(classifiable, rules);
+    const annotations = classifyMovements(classifiable, rules, recurrences);
 
     const updates: IAnnotationUpdate[] = [];
     for (const movement of movements) {

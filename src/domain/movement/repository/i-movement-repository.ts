@@ -92,6 +92,8 @@ export interface IMovementRepository {
   setSplit(id: string, shares: readonly IShare[] | null): Promise<void>;
   /** Os movimentos não apagados com rateio próprio. */
   listWithSplit(): Promise<readonly IMovement[]>;
+  /** Os movimentos não apagados que alguma recorrência reconheceu. */
+  listRecognized(): Promise<readonly IMovement[]>;
   /** Os recebimentos de pessoa não apagados: classificados `PERSON_REPAYMENT` e com pessoa. */
   listRepayments(): Promise<readonly IMovement[]>;
   createManual(movement: INewManualMovement, now: Date): Promise<IMovement>;

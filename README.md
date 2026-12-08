@@ -81,8 +81,41 @@ A numeração das etapas é única para este repositório e o [dindin-web](https
 | 3 — Classificação, categorias e regras | ✅ Anotação editável, detecção de fatura e transferência, regras, categorias, contas manuais            |
 | 4 — Cartões e faturas                  | ✅ Faturas fechadas lidas do banco, aberta e futuras derivadas, compras parceladas, parcelas projetadas |
 | 5 — Pessoas e rateio                   | ✅ Pessoas, rateio do movimento e da compra parcelada, agenda por parcela, recebimentos, data de início |
-| 6 — Assinaturas, receitas e o mês      | ⏳                                                                                                      |
+| 6 — Assinaturas, receitas e o mês      | ✅ Recorrências que reconhecem o real e projetam o resto, assinatura prevista na fatura, resumo do mês  |
 | 7 — Endurecimento e uso diário         | ⏳                                                                                                      |
+
+### O que a etapa 6 entregou
+
+| Rota                                    | O que faz                                                                                                                         |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/recurrences`                  | As assinaturas e receitas recorrentes, cada uma com as ocorrências de cinco meses atrás até o próximo                             |
+| `POST /api/recurrences`                 | Cria uma (`kind`, `name`, `amountCents`, `dayOfMonth`, `contains` e, opcionais, conta, variação, categoria, rateio, início e fim) |
+| `PATCH` e `DELETE /api/recurrences/:id` | Muda ou apaga; os dois reclassificam tudo                                                                                         |
+| `GET /api/dashboard?month=AAAA-MM`      | O resumo do mês (sem `month`, o corrente)                                                                                         |
+
+**A recorrência não é lançamento: é uma regra que reconhece o real e projeta só o que falta.**
+
+- **Reconhecer**: um movimento é a cobrança quando tem o trecho (na descrição ou na contraparte), o sentido certo (saída numa assinatura, entrada numa receita), a conta, se ela foi dada, e o valor dentro da variação (15% por padrão, nunca menos de R$ 2,00).
+  - Ele vira a ocorrência do mês cuja data esperada fica mais perto: o salário do dia 1 pago em 30/01 é o de fevereiro.
+  - Num mês, fica só a cobrança mais perto do dia; as outras seguem como gasto comum.
+- **Anotar**: na precedência, a recorrência fica abaixo da minha correção e da detecção pelos fatos, e acima das regras.
+  - A cobrança ganha a classificação, a categoria e, numa assinatura, o rateio padrão, repartido no valor real.
+  - O rateio padrão aparece com `scope: 'RECURRENCE'` e vale até eu ratear o movimento à mão.
+- **Projetar**: a ocorrência vista é o movimento; a que não veio fica esperada até o mês acabar, e perdida depois. **Uma cobrança nunca conta duas vezes**, por construção.
+- **Na fatura**: a assinatura de cartão ainda não cobrada entra como item `EXPECTED` na fatura aberta ou futura em que vai cair. Nunca entra numa fechada, e abre no máximo a fatura seguinte à aberta.
+
+**O resumo do mês declara o eixo de cada número**, como no Contaí: o dia do lançamento (`MOVEMENT_DATE`), o mês em que a fatura vence (`COMPETENCIA`), o dia em que o dinheiro entrou (`CASH_DATE`) e o acumulado (`LIFETIME`).
+
+- **Receita** (`CASH_DATE`): a que entrou e a recorrente que ainda não veio.
+- **Meu gasto** (`MOVEMENT_DATE`): gastos − estornos − a parte dos outros, em todas as contas. As categorias somam o mesmo valor.
+- **Faturas** (`COMPETENCIA`): as que vencem no mês, cheias, com o que já foi pago e o que falta. O que os outros devem não abate a fatura.
+- **Fora do cartão** (`MOVEMENT_DATE`): o que saiu da conta e as assinaturas fora do cartão que ainda vão sair.
+- **Pessoas**: o que vence no mês (`COMPETENCIA`), o que entrou (`CASH_DATE`) e tudo o que falta receber (`LIFETIME`).
+- **Sobra**:
+  - realizada = receita + o que entrou das pessoas − faturas do mês − gastos fora do cartão;
+  - projetada = a realizada mais o que ainda é esperado no mês;
+  - quando tudo o que era esperado acontece, as duas se encontram.
+- Antes da data de início, nada conta.
 
 ### O que a etapa 5 entregou
 

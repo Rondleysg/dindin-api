@@ -135,6 +135,23 @@ export class PersonService {
     return (await this.list()).find((person) => person.id === id)!;
   }
 
+  /**
+   * As partes de todo mundo e os recebimentos, sem recorte: é o que o resumo
+   * do mês usa para separar a minha parte de um gasto e o que espero receber.
+   */
+  async shares(): Promise<{
+    readonly entries: readonly IScheduleEntry[];
+    readonly repayments: readonly IRepayment[];
+    readonly startDate: string | null;
+  }> {
+    const ledgers = await this.ledgers();
+    return {
+      entries: [...ledgers.entries.values()].flat(),
+      repayments: [...ledgers.repayments.values()].flat(),
+      startDate: ledgers.startDate,
+    };
+  }
+
   private ledgerOf(
     person: IPerson,
     ledgers: {
@@ -197,7 +214,7 @@ export class PersonService {
         key: movement.id,
         accountId: movement.accountId,
         description: movement.description,
-        shares: movement.manual.split ?? [],
+        shares: movement.manual.split ?? movement.annotation?.split ?? [],
         sign: classification === 'REFUND' ? -1 : 1,
         installments: [
           {

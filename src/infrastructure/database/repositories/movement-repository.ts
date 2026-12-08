@@ -24,13 +24,23 @@ type IId = { toString(): string };
 
 interface IAnnotationRecord extends Omit<
   IAnnotation,
-  'categoryId' | 'ruleId' | 'linkedMovementId' | 'personId' | 'personSource'
+  | 'categoryId'
+  | 'ruleId'
+  | 'linkedMovementId'
+  | 'personId'
+  | 'personSource'
+  | 'recurrenceId'
+  | 'recurrenceMonth'
+  | 'split'
 > {
   categoryId: IId | null;
   ruleId: IId | null;
   linkedMovementId: IId | null;
   personId?: IId | null;
   personSource?: IAnnotation['personSource'];
+  recurrenceId?: IId | null;
+  recurrenceMonth?: string | null;
+  split?: IShareRecord[] | null;
 }
 
 interface IShareRecord {
@@ -71,6 +81,9 @@ function toAnnotation(record: IAnnotationRecord): IAnnotation {
     lowConfidence: record.lowConfidence,
     personId: idOrNull(record.personId),
     personSource: record.personSource ?? null,
+    recurrenceId: idOrNull(record.recurrenceId ?? null),
+    recurrenceMonth: record.recurrenceMonth ?? null,
+    split: record.split ? toShares(record.split) : null,
   };
 }
 
@@ -128,6 +141,13 @@ function toAnnotationRecord(annotation: IAnnotation): Record<string, unknown> {
     ruleId: objectIdOrNull(annotation.ruleId),
     linkedMovementId: objectIdOrNull(annotation.linkedMovementId),
     personId: objectIdOrNull(annotation.personId),
+    recurrenceId: objectIdOrNull(annotation.recurrenceId),
+    split: annotation.split
+      ? annotation.split.map((share) => ({
+          personId: objectIdOrNull(share.personId),
+          amountCents: share.amountCents,
+        }))
+      : null,
   };
 }
 
@@ -342,7 +362,15 @@ export class MovementRepository implements IMovementRepository {
   async listWithSplit(): Promise<readonly IMovement[]> {
     const records = await MovementModel.find({
       deletedAt: null,
-      'manual.split.0': { $exists: true },
+      $or: [{ 'manual.split.0': { $exists: true } }, { 'annotation.split.0': { $exists: true } }],
+    }).lean<IMovementRecord[]>();
+    return records.map(toMovement);
+  }
+
+  async listRecognized(): Promise<readonly IMovement[]> {
+    const records = await MovementModel.find({
+      deletedAt: null,
+      'annotation.recurrenceId': { $ne: null },
     }).lean<IMovementRecord[]>();
     return records.map(toMovement);
   }

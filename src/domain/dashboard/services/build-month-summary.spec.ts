@@ -1,0 +1,250 @@
+import { type IRecurrence } from '@domain/recurrence/entity/recurrence';
+import {
+  occurrencesOf,
+  type ISeenOccurrence,
+} from '@domain/recurrence/services/recurrence-occurrences';
+import {
+  buildMonthSummary,
+  type IMonthSummaryInput,
+  type ISummaryMovement,
+} from './build-month-summary';
+
+const MONTH = '2026-12';
+
+function recurrence(overrides: Partial<IRecurrence>): IRecurrence {
+  return {
+    id: 'rec',
+    kind: 'EXPENSE',
+    name: 'Streaming',
+    amountCents: 4000,
+    dayOfMonth: 15,
+    accountId: 'acc-bank',
+    contains: 'STREAMFLIX',
+    tolerancePercent: 15,
+    categoryId: null,
+    shares: null,
+    startMonth: null,
+    endMonth: null,
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    ...overrides,
+  };
+}
+
+const SALARY = recurrence({
+  id: 'rec-salary',
+  kind: 'INCOME',
+  name: 'Salário',
+  amountCents: 500_000,
+  dayOfMonth: 5,
+  contains: 'EMPRESA',
+});
+const STREAMING = recurrence({ id: 'rec-streaming' });
+const CARD_STREAMING = recurrence({ id: 'rec-card', accountId: 'acc-card', name: 'Música' });
+
+function movement(overrides: Partial<ISummaryMovement>): ISummaryMovement {
+  return {
+    id: 'mov',
+    accountId: 'acc-bank',
+    date: '2026-12-02',
+    amountCents: -1000,
+    classification: 'EXPENSE',
+    categoryId: null,
+    ...overrides,
+  };
+}
+
+/** O mês visto num dia: as ocorrências são recalculadas com o que já chegou. */
+function input(
+  today: string,
+  movements: readonly ISummaryMovement[],
+  seen: Record<string, ISeenOccurrence[]>,
+  overrides: Partial<IMonthSummaryInput> = {},
+): IMonthSummaryInput {
+  const window = { from: MONTH, to: MONTH, today };
+  return {
+    month: MONTH,
+    today,
+    startDate: null,
+    cardIds: new Set(['acc-card']),
+    movements,
+    othersByMovement: new Map(),
+    bills: [
+      {
+        cardId: 'acc-card',
+        cardName: 'Cartão',
+        dueDate: '2026-12-10',
+        state: 'CLOSED',
+        totalCents: 80_000,
+        paidCents: 0,
+        expectedCount: 0,
+      },
+    ],
+    shareEntries: [{ dueDate: '2026-12-10', amountCents: 20_000 }],
+    repayments: [],
+    outstandingCents: 20_000,
+    occurrences: [SALARY, STREAMING, CARD_STREAMING].flatMap((r) =>
+      occurrencesOf(r, seen[r.id] ?? [], window).map((occurrence) => ({
+        recurrence: r,
+        occurrence,
+      })),
+    ),
+    categories: [],
+    ...overrides,
+  };
+}
+
+const seenOf = (id: string, date: string, amountCents: number): ISeenOccurrence => ({
+  month: MONTH,
+  movementId: id,
+  accountId: 'acc-bank',
+  date,
+  amountCents,
+});
+
+describe('buildMonthSummary', () => {
+  it('no começo do mês, projeta a receita e a assinatura que ainda não vieram', () => {
+    const summary = buildMonthSummary(input('2026-12-01', [], {}));
+
+    expect(summary.income).toEqual({ receivedCents: 0, expectedCents: 500_000, axis: 'CASH_DATE' });
+    // A assinatura do cartão vai para a fatura, não para "fora do cartão".
+    expect(summary.otherExpenses).toEqual({
+      spentCents: 0,
+      expectedCents: 4000,
+      axis: 'MOVEMENT_DATE',
+    });
+    expect(summary.leftover).toEqual({
+      realizedCents: -80_000,
+      projectedCents: -80_000 + 500_000 + 20_000 - 4000,
+    });
+  });
+
+  it('o salário projetado some quando o real chega', () => {
+    const salary = movement({
+      id: 'mov-salary',
+      date: '2026-12-04',
+      amountCents: 498_000,
+      classification: 'INCOME',
+    });
+    const summary = buildMonthSummary(
+      input('2026-12-04', [salary], {
+        'rec-salary': [seenOf('mov-salary', '2026-12-04', 498_000)],
+      }),
+    );
+
+    expect(summary.income).toMatchObject({ receivedCents: 498_000, expectedCents: 0 });
+  });
+
+  it('a assinatura cobrada não aparece em dobro', () => {
+    const charge = movement({ id: 'mov-streaming', date: '2026-12-15', amountCents: -4000 });
+    const summary = buildMonthSummary(
+      input('2026-12-15', [charge], {
+        'rec-streaming': [seenOf('mov-streaming', '2026-12-15', 4000)],
+      }),
+    );
+
+    expect(summary.otherExpenses).toMatchObject({ spentCents: 4000, expectedCents: 0 });
+    expect(
+      summary.recurrences.find((r) => r.recurrenceId === 'rec-streaming')?.occurrence.status,
+    ).toBe('SEEN');
+  });
+
+  it('no fim do mês, com tudo acontecido, a sobra realizada bate com a projetada', () => {
+    const start = buildMonthSummary(input('2026-12-01', [], {}));
+    const movements = [
+      movement({
+        id: 'mov-salary',
+        date: '2026-12-05',
+        amountCents: 500_000,
+        classification: 'INCOME',
+      }),
+      movement({ id: 'mov-streaming', date: '2026-12-15', amountCents: -4000 }),
+    ];
+    const end = buildMonthSummary(
+      input(
+        '2026-12-31',
+        movements,
+        {
+          'rec-salary': [seenOf('mov-salary', '2026-12-05', 500_000)],
+          'rec-streaming': [seenOf('mov-streaming', '2026-12-15', 4000)],
+        },
+        { repayments: [{ date: '2026-12-12', amountCents: 20_000 }] },
+      ),
+    );
+
+    expect(end.leftover.realizedCents).toBe(end.leftover.projectedCents);
+    expect(end.leftover.projectedCents).toBe(start.leftover.projectedCents);
+  });
+
+  it('meu gasto tira a parte dos outros e o estorno, e as categorias somam o mesmo', () => {
+    const summary = buildMonthSummary(
+      input(
+        '2026-12-20',
+        [
+          movement({ id: 'jantar', amountCents: -9000, categoryId: 'food' }),
+          movement({
+            id: 'mercado',
+            accountId: 'acc-card',
+            amountCents: -5000,
+            categoryId: 'market',
+          }),
+          movement({
+            id: 'estorno',
+            accountId: 'acc-card',
+            amountCents: 1000,
+            classification: 'REFUND',
+            categoryId: 'market',
+          }),
+          movement({ id: 'fatura', amountCents: -80_000, classification: 'CARD_BILL_PAYMENT' }),
+        ],
+        {},
+        {
+          othersByMovement: new Map([['jantar', 6000]]),
+          categories: [
+            { id: 'food', name: 'Alimentação', color: '#F97316' },
+            { id: 'market', name: 'Mercado', color: '#84CC16' },
+          ],
+        },
+      ),
+    );
+
+    expect(summary.myExpense).toEqual({
+      totalCents: 13_000,
+      othersCents: 6000,
+      myCents: 7000,
+      axis: 'MOVEMENT_DATE',
+    });
+    expect(summary.categories.items.map((c) => `${c.name}:${c.cents}`)).toEqual([
+      'Mercado:4000',
+      'Alimentação:3000',
+    ]);
+    expect(summary.categories.totalCents).toBe(summary.myExpense.myCents);
+    // Fora do cartão, o jantar conta cheio: a parte dos outros volta quando eles pagarem.
+    expect(summary.otherExpenses.spentCents).toBe(9000);
+  });
+
+  it('antes da data de início nada conta', () => {
+    const summary = buildMonthSummary(
+      input(
+        '2026-12-20',
+        [
+          movement({ id: 'antes', date: '2026-12-02', amountCents: -3000 }),
+          movement({ id: 'depois', date: '2026-12-16', amountCents: -2000 }),
+        ],
+        {},
+        {
+          startDate: '2026-12-15',
+          repayments: [{ date: '2026-12-01', amountCents: 5000 }],
+        },
+      ),
+    );
+
+    expect(summary.myExpense.totalCents).toBe(2000);
+    expect(summary.people.receivedCents).toBe(0);
+    // A fatura venceu em 10/12, antes do início.
+    expect(summary.bills.dueCents).toBe(0);
+    expect(summary.beforeStart).toBe(false);
+    expect(
+      buildMonthSummary(input('2026-12-20', [], {}, { startDate: '2027-01-01' })).beforeStart,
+    ).toBe(true);
+  });
+});

@@ -1,3 +1,4 @@
+import { type IRecurrence } from '@domain/recurrence/entity/recurrence';
 import { type IRule } from '../entity/rule';
 import { classifyMovements, type IClassifiable } from './classify-movements';
 
@@ -47,8 +48,31 @@ function rule(overrides: Partial<IRule> = {}): IRule {
   };
 }
 
-function classify(movements: IClassifiable[], rules: IRule[] = []) {
-  const result = classifyMovements(movements, rules);
+function recurrence(overrides: Partial<IRecurrence> = {}): IRecurrence {
+  return {
+    id: 'rec',
+    kind: 'EXPENSE',
+    name: 'Streaming',
+    amountCents: 4000,
+    dayOfMonth: 10,
+    accountId: null,
+    contains: 'STREAMFLIX',
+    tolerancePercent: 15,
+    categoryId: null,
+    shares: null,
+    startMonth: null,
+    endMonth: null,
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    ...overrides,
+  };
+}
+
+function classify(
+  movements: IClassifiable[],
+  rules: IRule[] = [],
+  recurrences: IRecurrence[] = [],
+) {
+  const result = classifyMovements(movements, rules, recurrences);
   return (m: IClassifiable) => {
     const annotation = result.get(m.id);
     if (!annotation) throw new Error(`sem anotação para ${m.id}`);
@@ -442,6 +466,84 @@ describe('classifyMovements', () => {
       const inflow = pixIn({ manualClassification: 'PERSON_REPAYMENT' });
 
       expect(classify([inflow])(inflow)).toMatchObject({ personId: null, personSource: null });
+    });
+  });
+
+  describe('recorrência', () => {
+    it('reconhece a cobrança, liga a recorrência e aplica a categoria e o rateio padrão', () => {
+      const charge = movement({ description: 'STREAMFLIX.COM', amountCents: -4200 });
+      const categoryRule = rule({ contains: 'STREAMFLIX', categoryId: 'cat-rule' });
+      const annotation = classify(
+        [charge],
+        [categoryRule],
+        [
+          recurrence({
+            categoryId: 'cat-streaming',
+            shares: [
+              { personId: 'ana', amountCents: 2000 },
+              { personId: null, amountCents: 2000 },
+            ],
+          }),
+        ],
+      )(charge);
+
+      expect(annotation).toMatchObject({
+        classification: 'EXPENSE',
+        classificationSource: 'RECURRENCE',
+        categoryId: 'cat-streaming',
+        categorySource: 'RECURRENCE',
+        recurrenceId: 'rec',
+        recurrenceMonth: '2026-11',
+        ruleId: null,
+        // O padrão é repartido no valor real: R$ 42,00 em vez de R$ 40,00.
+        split: [
+          { personId: 'ana', amountCents: 2100 },
+          { personId: null, amountCents: 2100 },
+        ],
+      });
+    });
+
+    it('uma receita recorrente vira receita, sem esperar a revisão', () => {
+      const salary = movement({ description: 'PIX EMPRESA SA', amountCents: 500_000 });
+      const annotation = classify(
+        [salary],
+        [],
+        [
+          recurrence({
+            id: 'rec-salary',
+            kind: 'INCOME',
+            contains: 'EMPRESA',
+            amountCents: 500_000,
+          }),
+        ],
+      )(salary);
+
+      expect(annotation).toMatchObject({
+        classification: 'INCOME',
+        classificationSource: 'RECURRENCE',
+        recurrenceId: 'rec-salary',
+        split: null,
+      });
+    });
+
+    it('a classificação à mão vence; se for outra, a recorrência não fica ligada', () => {
+      const ignored = movement({ description: 'STREAMFLIX', manualClassification: 'IGNORED' });
+      const annotation = classify([ignored], [], [recurrence()])(ignored);
+
+      expect(annotation).toMatchObject({
+        classification: 'IGNORED',
+        recurrenceId: null,
+        split: null,
+      });
+    });
+
+    it('a cobrança reconhecida não vira par de transferência', () => {
+      const out = movement({ accountId: 'a', description: 'STREAMFLIX', amountCents: -4000 });
+      const inflow = movement({ accountId: 'b', amountCents: 4000, description: 'PIX RECEBIDO' });
+      const of = classify([out, inflow], [], [recurrence()]);
+
+      expect(of(out)).toMatchObject({ classification: 'EXPENSE', recurrenceId: 'rec' });
+      expect(of(inflow).classification).toBe('UNCLASSIFIED');
     });
   });
 });
