@@ -21,6 +21,18 @@ export function toCivilDate(instant: Date): string {
   return formatter.format(instant);
 }
 
+/**
+ * Como `toCivilDate`, mas lê a meia-noite UTC exata como uma data sem hora.
+ *
+ * Alguns bancos mandam só o dia (`2026-08-27T00:00:00.000Z`) num campo que,
+ * em outros lançamentos, traz a hora de verdade. Converter esse zero para São
+ * Paulo jogaria a data para o dia anterior.
+ */
+export function toCivilDateOrDay(instant: Date): string {
+  const iso = instant.toISOString();
+  return iso.endsWith('T00:00:00.000Z') ? iso.slice(0, 10) : toCivilDate(instant);
+}
+
 /** `YYYY-MM-DD` que existe no calendário (sem 2026-02-30). */
 export function isCivilDate(value: string): boolean {
   if (!CIVIL_DATE.test(value)) return false;

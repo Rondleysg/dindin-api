@@ -77,6 +77,14 @@ describe('mapProviderTransaction', () => {
 
       expect(mapProviderTransaction(installment, CARD_OF).purchaseDate).toBe('2026-05-31');
     });
+
+    it('a parcela pendente que traz só o dia cai na mesma data das lançadas, que trazem a hora', () => {
+      const pending = transaction({ purchaseDate: new Date('2026-08-27T00:00:00.000Z') });
+      const posted = transaction({ purchaseDate: new Date('2026-08-27T19:59:29.000Z') });
+
+      expect(mapProviderTransaction(pending, CARD_OF).purchaseDate).toBe('2026-08-27');
+      expect(mapProviderTransaction(posted, CARD_OF).purchaseDate).toBe('2026-08-27');
+    });
   });
 
   it('o status vem do banco, para PENDING → POSTED atualizar o mesmo registro', () => {

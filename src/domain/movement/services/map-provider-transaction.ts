@@ -1,6 +1,6 @@
 import { type IProviderTransaction } from '@domain/open-finance/i-open-finance-provider';
 import { toCents } from '@shared/money/cents';
-import { toCivilDate } from '@shared/time/civil-date';
+import { toCivilDate, toCivilDateOrDay } from '@shared/time/civil-date';
 import {
   type IMappingContext,
   type IMovementFacts,
@@ -93,7 +93,9 @@ export function mapProviderTransaction(
       installmentNumber != null && totalInstallments != null && totalInstallments > 1
         ? { number: installmentNumber, total: totalInstallments }
         : null,
-    purchaseDate: transaction.purchaseDate ? toCivilDate(transaction.purchaseDate) : null,
+    // A parcela pendente pode trazer só o dia, e as lançadas, a hora: as duas
+    // precisam cair na mesma data para virar a mesma compra.
+    purchaseDate: transaction.purchaseDate ? toCivilDateOrDay(transaction.purchaseDate) : null,
     billId: transaction.billId,
     providerCreatedAt: transaction.createdAt,
   };

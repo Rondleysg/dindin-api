@@ -5,7 +5,18 @@ import {
   isCivilDate,
   monthOf,
   toCivilDate,
+  toCivilDateOrDay,
 } from './civil-date';
+
+describe('toCivilDateOrDay', () => {
+  it('meia-noite UTC exata é uma data sem hora: fica no mesmo dia', () => {
+    expect(toCivilDateOrDay(new Date('2026-08-27T00:00:00.000Z'))).toBe('2026-08-27');
+  });
+
+  it('com hora, converte para São Paulo como toCivilDate', () => {
+    expect(toCivilDateOrDay(new Date('2026-12-08T02:30:00.000Z'))).toBe('2026-12-07');
+  });
+});
 
 describe('toCivilDate', () => {
   it('23h30 em Brasília continua no mesmo dia, mesmo já sendo o dia seguinte em UTC', () => {
