@@ -1,0 +1,268 @@
+import { type IProviderAccountType } from '@domain/open-finance/i-open-finance-provider';
+import { type IMovementMethod } from '@domain/movement/entity/movement';
+import { type IAnnotation, type IClassification } from '../entity/annotation';
+import { type IRule, ruleMatches } from '../entity/rule';
+import { normalizeText } from '../entity/text';
+
+/** O que o classificador precisa saber de um movimento. */
+export interface IClassifiable {
+  readonly id: string;
+  readonly accountId: string;
+  readonly accountType: IProviderAccountType;
+  /** Data civil. */
+  readonly date: string;
+  readonly amountCents: number;
+  readonly method: IMovementMethod;
+  readonly operationType: string | null;
+  readonly description: string;
+  readonly counterpartyName: string | null;
+  /** Classificação que eu dei à mão, ou `null`. */
+  readonly manualClassification: IClassification | null;
+  /** Categoria que eu dei à mão (`categoryId: null` = "sem categoria"), ou `null`. */
+  readonly manualCategory: { readonly categoryId: string | null } | null;
+}
+
+/**
+ * Quantos dias separam, no máximo, os dois lados de um par (débito na conta ↔
+ * crédito no cartão, ou saída de uma conta minha ↔ entrada em outra). No
+ * banco real, quase todos caem no mesmo dia.
+ */
+export const PAIR_WINDOW_DAYS = 3;
+
+interface IDetection {
+  readonly classification: IClassification;
+  readonly lowConfidence: boolean;
+  readonly linkedMovementId: string | null;
+}
+
+/** `operationType` que é dinheiro meu indo e voltando de aplicação ou reserva. */
+const OWN_MONEY_OPERATIONS = new Set(['RESGATE_APLIC_FINANCEIRA', 'TRANSFERENCIA_SALDO_RESERVADO']);
+/** `operationType` de entrada que é receita, sem dúvida. */
+const INCOME_OPERATIONS = new Set([
+  'FOLHA_PAGAMENTO',
+  'PORTABILIDADE_SALARIO',
+  'RENDIMENTO_APLIC_FINANCEIRA',
+]);
+const INVESTMENT_HINT =
+  /\b(APLICACAO|RESGATE|CDB|RDB|LCI|LCA|TESOURO|POUPANCA|CAIXINHA|COFRINHO|INVESTIMENTO)\b/;
+const BILL_HINT = /\bFATURA\b|CARTAO DE CREDITO|\bPAG(TO|AMENTO)? CARTAO\b/;
+const high = (classification: IClassification): IDetection => ({
+  classification,
+  lowConfidence: false,
+  linkedMovementId: null,
+});
+const low = (classification: IClassification): IDetection => ({
+  classification,
+  lowConfidence: true,
+  linkedMovementId: null,
+});
+
+/** O que dá para dizer de um movimento olhando só para ele. */
+function detectFromFacts(movement: IClassifiable): IDetection | null {
+  const { accountType, amountCents, method, operationType } = movement;
+  if (accountType === 'CREDIT') {
+    if (amountCents <= 0) return null;
+    if (operationType === 'PAGAMENTO_FATURA' || method === 'BILL_PAYMENT') {
+      return high('CARD_BILL_PAYMENT');
+    }
+    // Entrada no cartão que não é pagamento: estorno ou crédito do banco.
+    return method === 'REFUND' ? high('REFUND') : low('REFUND');
+  }
+  if (operationType && OWN_MONEY_OPERATIONS.has(operationType)) return high('OWN_TRANSFER');
+  if (amountCents > 0 && operationType && INCOME_OPERATIONS.has(operationType)) {
+    return high('INCOME');
+  }
+  if (amountCents > 0 && method === 'REFUND') return high('REFUND');
+  if (INVESTMENT_HINT.test(normalizeText(movement.description))) return low('OWN_TRANSFER');
+  return null;
+}
+
+function dayDistance(a: string, b: string): number {
+  return Math.round((Date.parse(`${a}T12:00:00Z`) - Date.parse(`${b}T12:00:00Z`)) / 86_400_000);
+}
+
+function byDateThenId(a: IClassifiable, b: IClassifiable): number {
+  return a.date === b.date ? a.id.localeCompare(b.id) : a.date.localeCompare(b.date);
+}
+
+/**
+ * Acha, para cada `source`, o `target` livre de valor oposto mais próximo na
+ * data (até {@link PAIR_WINDOW_DAYS} dias). Guloso, na ordem das datas, e
+ * determinístico: no empate, vence a data mais antiga e depois o menor id.
+ */
+function pair(
+  sources: readonly IClassifiable[],
+  targets: readonly IClassifiable[],
+  accept: (source: IClassifiable, target: IClassifiable) => boolean,
+): { source: IClassifiable; target: IClassifiable; days: number }[] {
+  const byAmount = new Map<number, IClassifiable[]>();
+  for (const target of [...targets].sort(byDateThenId)) {
+    const list = byAmount.get(target.amountCents) ?? [];
+    list.push(target);
+    byAmount.set(target.amountCents, list);
+  }
+  const used = new Set<string>();
+  const pairs: { source: IClassifiable; target: IClassifiable; days: number }[] = [];
+  for (const source of [...sources].sort(byDateThenId)) {
+    let best: { target: IClassifiable; days: number } | null = null;
+    for (const target of byAmount.get(-source.amountCents) ?? []) {
+      if (used.has(target.id) || !accept(source, target)) continue;
+      const days = dayDistance(target.date, source.date);
+      if (Math.abs(days) > PAIR_WINDOW_DAYS) continue;
+      if (best === null || Math.abs(days) < Math.abs(best.days)) best = { target, days };
+    }
+    if (best) {
+      used.add(best.target.id);
+      pairs.push({ source, target: best.target, days: best.days });
+    }
+  }
+  return pairs;
+}
+
+/** A primeira regra que casa, da mais nova para a mais antiga. */
+function firstRule(
+  rules: readonly IRule[],
+  movement: IClassifiable,
+  wants: 'classification' | 'categoryId',
+): IRule | null {
+  return rules.find((rule) => rule[wants] !== null && ruleMatches(rule, movement)) ?? null;
+}
+
+/**
+ * Anota um conjunto de movimentos. Função pura.
+ *
+ * Precedência da classificação, da mais forte para a mais fraca:
+ * 1. a minha correção manual;
+ * 2. a detecção pelos fatos (`PAGAMENTO_FATURA` no cartão, resgate de
+ *    aplicação, folha de pagamento);
+ * 3. a regra mais nova que casa;
+ * 4. os pares: débito na conta ↔ pagamento no cartão, e saída de uma conta
+ *    minha ↔ entrada em outra, com o mesmo valor e até 3 dias de distância;
+ * 5. a detecção por pista fraca (descrição);
+ * 6. o padrão: saída é gasto, entrada espera classificação.
+ *
+ * A categoria vem da correção manual ou da regra mais nova com categoria.
+ * Os pares exigem os dois lados no conjunto: quem chama passa todos os
+ * movimentos não apagados.
+ */
+export function classifyMovements(
+  movements: readonly IClassifiable[],
+  rulesInput: readonly IRule[],
+): Map<string, IAnnotation> {
+  const rules = [...rulesInput].sort(
+    (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id),
+  );
+  const facts = new Map<string, IDetection>();
+  const ruled = new Map<string, IRule>();
+  for (const movement of movements) {
+    if (movement.manualClassification) continue;
+    const fact = detectFromFacts(movement);
+    if (fact) facts.set(movement.id, fact);
+    if (!fact || fact.lowConfidence) {
+      const rule = firstRule(rules, movement, 'classification');
+      if (rule) ruled.set(movement.id, rule);
+    }
+  }
+
+  const pairs = new Map<string, IDetection>();
+  const free = (movement: IClassifiable): boolean =>
+    !movement.manualClassification && !facts.has(movement.id) && !ruled.has(movement.id);
+
+  // Pagamento de fatura: o crédito no cartão acha o débito de mesmo valor na conta.
+  const cardPayments = movements.filter(
+    (m) => facts.get(m.id)?.classification === 'CARD_BILL_PAYMENT',
+  );
+  const bankDebits = movements.filter(
+    (m) => m.accountType === 'BANK' && m.amountCents < 0 && free(m),
+  );
+  for (const { source, target, days } of pair(cardPayments, bankDebits, () => true)) {
+    pairs.set(target.id, {
+      classification: 'CARD_BILL_PAYMENT',
+      lowConfidence: Math.abs(days) > 1,
+      linkedMovementId: source.id,
+    });
+    facts.set(source.id, { ...high('CARD_BILL_PAYMENT'), linkedMovementId: target.id });
+  }
+
+  // Débito que diz "fatura" mas não achou o cartão: pode ser um cartão que
+  // não está no Dindin, e aí é gasto de verdade. Vai para a revisão.
+  for (const debit of bankDebits) {
+    if (!pairs.has(debit.id) && BILL_HINT.test(normalizeText(debit.description))) {
+      pairs.set(debit.id, low('CARD_BILL_PAYMENT'));
+    }
+  }
+
+  // Transferência minha: saída de uma conta, entrada de mesmo valor em outra.
+  const outs = bankDebits.filter((m) => !pairs.has(m.id));
+  const ins = movements.filter((m) => m.accountType === 'BANK' && m.amountCents > 0 && free(m));
+  for (const { source, target, days } of pair(
+    outs,
+    ins,
+    (out, inflow) => out.accountId !== inflow.accountId,
+  )) {
+    pairs.set(source.id, {
+      classification: 'OWN_TRANSFER',
+      lowConfidence: days !== 0,
+      linkedMovementId: target.id,
+    });
+    pairs.set(target.id, {
+      classification: 'OWN_TRANSFER',
+      lowConfidence: days !== 0,
+      linkedMovementId: source.id,
+    });
+  }
+
+  const result = new Map<string, IAnnotation>();
+  for (const movement of movements) {
+    const fact = facts.get(movement.id);
+    const rule = ruled.get(movement.id);
+    const paired = pairs.get(movement.id);
+    const categoryRule = movement.manualCategory ? null : firstRule(rules, movement, 'categoryId');
+
+    let classificationRule: IRule | null = null;
+    let classification: Pick<
+      IAnnotation,
+      'classification' | 'classificationSource' | 'lowConfidence' | 'linkedMovementId'
+    >;
+    if (movement.manualClassification) {
+      classification = {
+        classification: movement.manualClassification,
+        classificationSource: 'MANUAL',
+        lowConfidence: false,
+        linkedMovementId: null,
+      };
+    } else if (fact && !fact.lowConfidence) {
+      classification = { ...fact, classificationSource: 'DETECTION' };
+    } else if (rule?.classification) {
+      classificationRule = rule;
+      classification = {
+        classification: rule.classification,
+        classificationSource: 'RULE',
+        lowConfidence: false,
+        linkedMovementId: null,
+      };
+    } else if (paired) {
+      classification = { ...paired, classificationSource: 'DETECTION' };
+    } else if (fact) {
+      classification = { ...fact, classificationSource: 'DETECTION' };
+    } else {
+      classification = {
+        classification: movement.amountCents < 0 ? 'EXPENSE' : 'UNCLASSIFIED',
+        classificationSource: 'DEFAULT',
+        lowConfidence: false,
+        linkedMovementId: null,
+      };
+    }
+
+    const usedRule = classificationRule ?? categoryRule;
+    result.set(movement.id, {
+      ...classification,
+      categoryId: movement.manualCategory
+        ? movement.manualCategory.categoryId
+        : (categoryRule?.categoryId ?? null),
+      categorySource: movement.manualCategory ? 'MANUAL' : categoryRule ? 'RULE' : null,
+      ruleId: usedRule?.id ?? null,
+    });
+  }
+  return result;
+}

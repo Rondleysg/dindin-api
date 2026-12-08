@@ -1,0 +1,82 @@
+import { BusinessError, NotFoundError, ValidationError } from '@shared/errors';
+import { type IAccountRepository } from '@domain/connection/repository/i-account-repository';
+import { type ICategoryRepository } from '@domain/classification/repository/i-category-repository';
+import { type IClassification } from '@domain/classification/entity/annotation';
+import { type ReclassifyService } from '@domain/classification/services/reclassify-service';
+import {
+  isManualMovement,
+  type IMovementView,
+  toMovementView,
+} from '@domain/movement/entity/movement';
+import { type IMovementRepository } from '@domain/movement/repository/i-movement-repository';
+
+export interface INewManualMovementInput {
+  readonly accountId: string;
+  readonly date: string;
+  readonly amountCents: number;
+  readonly description: string;
+  readonly classification?: IClassification;
+  readonly categoryId?: string;
+}
+
+export interface IManualMovementDeps {
+  readonly movementRepository: IMovementRepository;
+  readonly accountRepository: IAccountRepository;
+  readonly categoryRepository: ICategoryRepository;
+  readonly reclassifyService: ReclassifyService;
+}
+
+function invalid(field: string, message: string): ValidationError {
+  return new ValidationError('Dados inválidos', [{ field, message }]);
+}
+
+/**
+ * Lançamento que eu digito: dinheiro em espécie, cartão de benefício. Só em
+ * conta manual. O que vem do banco não se digita nem se apaga.
+ */
+export class ManualMovementService {
+  constructor(private readonly deps: IManualMovementDeps) {}
+
+  async create(input: INewManualMovementInput, now: Date = new Date()): Promise<IMovementView> {
+    const { movementRepository, accountRepository, categoryRepository, reclassifyService } =
+      this.deps;
+    const account = await accountRepository.findById(input.accountId);
+    if (!account) throw invalid('accountId', 'Conta não encontrada');
+    if (account.origin !== 'MANUAL') {
+      throw invalid('accountId', 'Lançamento manual só em conta manual');
+    }
+    if (input.categoryId) {
+      const category = await categoryRepository.findById(input.categoryId);
+      if (!category || category.archivedAt) throw invalid('categoryId', 'Categoria não encontrada');
+    }
+
+    const created = await movementRepository.createManual(
+      {
+        accountId: account.id,
+        date: input.date,
+        amountCents: input.amountCents,
+        description: input.description,
+        manual: {
+          classification: input.classification ?? null,
+          category: input.categoryId ? { categoryId: input.categoryId } : null,
+        },
+      },
+      now,
+    );
+    await accountRepository.addToBalance(account.id, input.amountCents);
+    await reclassifyService.execute();
+    return toMovementView((await movementRepository.findById(created.id)) ?? created);
+  }
+
+  async delete(id: string, now: Date = new Date()): Promise<void> {
+    const { movementRepository, accountRepository, reclassifyService } = this.deps;
+    const movement = await movementRepository.findById(id);
+    if (!movement) throw new NotFoundError('Movimento não encontrado');
+    if (!isManualMovement(movement)) {
+      throw new BusinessError('Lançamento do banco não se apaga: ignore-o na classificação');
+    }
+    await movementRepository.softDelete(id, now);
+    await accountRepository.addToBalance(movement.accountId, -movement.amountCents);
+    await reclassifyService.execute();
+  }
+}

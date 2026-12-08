@@ -32,15 +32,25 @@ export interface IAccountFacts {
   readonly credit: ICreditInfo | null;
 }
 
+export const ACCOUNT_ORIGINS = ['PROVIDER', 'MANUAL'] as const;
+export type IAccountOrigin = (typeof ACCOUNT_ORIGINS)[number];
+
+/** Conta manual: dinheiro em espécie, cartão de benefício, o que não está no Open Finance. */
+export const MANUAL_ACCOUNT_SUBTYPES = ['CASH', 'BENEFIT', 'OTHER'] as const;
+export type IManualAccountSubtype = (typeof MANUAL_ACCOUNT_SUBTYPES)[number];
+
 export interface IAccount extends IAccountFacts {
   readonly id: string;
-  readonly connectionId: string;
+  /** `null` na conta manual. */
+  readonly connectionId: string | null;
+  readonly origin: IAccountOrigin;
   /** Maior `createdAt` da Pluggy já lido: o próximo sync pede só dali em diante. */
   readonly transactionsCursor: Date | null;
 }
 
 export interface IAccountView {
   readonly id: string;
+  readonly origin: IAccountOrigin;
   readonly type: IProviderAccountType;
   readonly subtype: string;
   readonly name: string;
@@ -53,6 +63,7 @@ export interface IAccountView {
 export function toAccountView(account: IAccount): IAccountView {
   return {
     id: account.id,
+    origin: account.origin,
     type: account.type,
     subtype: account.subtype,
     name: account.name,

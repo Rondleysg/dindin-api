@@ -1,0 +1,374 @@
+import { type IRule } from '../entity/rule';
+import { classifyMovements, type IClassifiable } from './classify-movements';
+
+let sequence = 0;
+function movement(overrides: Partial<IClassifiable> = {}): IClassifiable {
+  sequence += 1;
+  return {
+    id: `m${String(sequence).padStart(3, '0')}`,
+    accountId: 'checking',
+    accountType: 'BANK',
+    date: '2026-11-10',
+    amountCents: -5000,
+    method: 'PIX',
+    operationType: 'PIX',
+    description: 'PIX ENVIADO',
+    counterpartyName: null,
+    manualClassification: null,
+    manualCategory: null,
+    ...overrides,
+  };
+}
+
+const cardPayment = (overrides: Partial<IClassifiable> = {}) =>
+  movement({
+    accountId: 'card',
+    accountType: 'CREDIT',
+    amountCents: 120_000,
+    method: 'BILL_PAYMENT',
+    operationType: 'PAGAMENTO_FATURA',
+    description: 'PAGAMENTO RECEBIDO',
+    ...overrides,
+  });
+
+function rule(overrides: Partial<IRule> = {}): IRule {
+  sequence += 1;
+  return {
+    id: `r${String(sequence).padStart(3, '0')}`,
+    field: 'DESCRIPTION',
+    contains: 'PADARIA',
+    direction: 'OUT',
+    classification: null,
+    categoryId: null,
+    createdAt: new Date('2026-12-01T00:00:00Z'),
+    ...overrides,
+  };
+}
+
+function classify(movements: IClassifiable[], rules: IRule[] = []) {
+  const result = classifyMovements(movements, rules);
+  return (m: IClassifiable) => {
+    const annotation = result.get(m.id);
+    if (!annotation) throw new Error(`sem anotação para ${m.id}`);
+    return annotation;
+  };
+}
+
+describe('classifyMovements', () => {
+  describe('padrão', () => {
+    it('saída é gasto; entrada espera classificação', () => {
+      const out = movement();
+      const inflow = movement({ amountCents: 900 });
+
+      const of = classify([out, inflow]);
+
+      expect(of(out)).toMatchObject({ classification: 'EXPENSE', classificationSource: 'DEFAULT' });
+      expect(of(inflow)).toMatchObject({
+        classification: 'UNCLASSIFIED',
+        classificationSource: 'DEFAULT',
+        categoryId: null,
+        categorySource: null,
+      });
+    });
+  });
+
+  describe('pagamento de fatura', () => {
+    it('pareia o crédito no cartão com o débito de mesmo valor na conta, no mesmo dia', () => {
+      const card = cardPayment();
+      const debit = movement({ amountCents: -120_000, operationType: 'OUTROS', method: 'OTHER' });
+
+      const of = classify([card, debit]);
+
+      expect(of(card)).toMatchObject({
+        classification: 'CARD_BILL_PAYMENT',
+        lowConfidence: false,
+        linkedMovementId: debit.id,
+      });
+      expect(of(debit)).toMatchObject({
+        classification: 'CARD_BILL_PAYMENT',
+        classificationSource: 'DETECTION',
+        lowConfidence: false,
+        linkedMovementId: card.id,
+      });
+    });
+
+    it('com 2 ou 3 dias de distância, pareia mas pede revisão; com 4, não pareia', () => {
+      const card = cardPayment({ date: '2026-11-10' });
+      const twoDays = movement({ amountCents: -120_000, date: '2026-11-08' });
+      const otherCard = cardPayment({ amountCents: 7_000, date: '2026-11-10' });
+      const fourDays = movement({ amountCents: -7_000, date: '2026-11-14' });
+
+      const of = classify([card, twoDays, otherCard, fourDays]);
+
+      expect(of(twoDays)).toMatchObject({
+        classification: 'CARD_BILL_PAYMENT',
+        lowConfidence: true,
+      });
+      expect(of(fourDays)).toMatchObject({ classification: 'EXPENSE', linkedMovementId: null });
+    });
+
+    it('fica com o débito mais próximo, e cada débito paga uma fatura só', () => {
+      const card = cardPayment({ date: '2026-11-10' });
+      const far = movement({ amountCents: -120_000, date: '2026-11-08' });
+      const near = movement({ amountCents: -120_000, date: '2026-11-10' });
+
+      const of = classify([card, far, near]);
+
+      expect(of(near).linkedMovementId).toBe(card.id);
+      expect(of(far).classification).toBe('EXPENSE');
+    });
+
+    it('débito que diz "fatura" sem o cartão no Dindin vai para a revisão', () => {
+      const debit = movement({ amountCents: -30_000, description: 'Pagamento de fatura' });
+
+      expect(classify([debit])(debit)).toMatchObject({
+        classification: 'CARD_BILL_PAYMENT',
+        lowConfidence: true,
+        linkedMovementId: null,
+      });
+    });
+
+    it('o pagamento no cartão nunca vira gasto, nem com regra mandando', () => {
+      const card = cardPayment({ description: 'PAGAMENTO PADARIA' });
+      const rules = [rule({ direction: 'IN', classification: 'EXPENSE' })];
+
+      expect(classify([card], rules)(card).classification).toBe('CARD_BILL_PAYMENT');
+    });
+  });
+
+  describe('transferência entre contas minhas', () => {
+    it('pareia a saída de uma conta com a entrada de mesmo valor em outra', () => {
+      const out = movement({ accountId: 'a', amountCents: -25_000 });
+      const inflow = movement({ accountId: 'b', amountCents: 25_000 });
+
+      const of = classify([out, inflow]);
+
+      expect(of(out)).toMatchObject({
+        classification: 'OWN_TRANSFER',
+        lowConfidence: false,
+        linkedMovementId: inflow.id,
+      });
+      expect(of(inflow)).toMatchObject({
+        classification: 'OWN_TRANSFER',
+        lowConfidence: false,
+        linkedMovementId: out.id,
+      });
+    });
+
+    it('na mesma conta não é transferência', () => {
+      const out = movement({ accountId: 'a', amountCents: -25_000 });
+      const inflow = movement({ accountId: 'a', amountCents: 25_000 });
+
+      const of = classify([out, inflow]);
+
+      expect(of(out).classification).toBe('EXPENSE');
+      expect(of(inflow).classification).toBe('UNCLASSIFIED');
+    });
+
+    it('em dias diferentes pareia, mas pede revisão', () => {
+      const out = movement({ accountId: 'a', amountCents: -25_000, date: '2026-11-10' });
+      const inflow = movement({ accountId: 'b', amountCents: 25_000, date: '2026-11-11' });
+
+      expect(classify([out, inflow])(inflow)).toMatchObject({
+        classification: 'OWN_TRANSFER',
+        lowConfidence: true,
+      });
+    });
+
+    it('o débito que pagou uma fatura não vira transferência', () => {
+      const card = cardPayment({ amountCents: 25_000 });
+      const out = movement({ accountId: 'a', amountCents: -25_000 });
+      const inflow = movement({ accountId: 'b', amountCents: 25_000 });
+
+      const of = classify([card, out, inflow]);
+
+      expect(of(out).classification).toBe('CARD_BILL_PAYMENT');
+      expect(of(inflow).classification).toBe('UNCLASSIFIED');
+    });
+  });
+
+  describe('detecção pelos fatos', () => {
+    it.each([
+      ['RESGATE_APLIC_FINANCEIRA', 10_000, 'OWN_TRANSFER'],
+      ['RESGATE_APLIC_FINANCEIRA', -10_000, 'OWN_TRANSFER'],
+      ['TRANSFERENCIA_SALDO_RESERVADO', -10_000, 'OWN_TRANSFER'],
+      ['FOLHA_PAGAMENTO', 500_000, 'INCOME'],
+      ['RENDIMENTO_APLIC_FINANCEIRA', 1_234, 'INCOME'],
+    ])('%s de %d → %s', (operationType, amountCents, expected) => {
+      const m = movement({ operationType, amountCents, method: 'OTHER' });
+
+      expect(classify([m])(m)).toMatchObject({ classification: expected, lowConfidence: false });
+    });
+
+    it('aplicação só pela descrição pede revisão', () => {
+      const m = movement({
+        description: 'Aplicação CDB',
+        operationType: 'OUTROS',
+        method: 'OTHER',
+      });
+
+      expect(classify([m])(m)).toMatchObject({
+        classification: 'OWN_TRANSFER',
+        lowConfidence: true,
+      });
+    });
+
+    it('estorno é estorno: no cartão e na conta', () => {
+      const card = movement({ accountType: 'CREDIT', amountCents: 3_000, method: 'REFUND' });
+      const bank = movement({ amountCents: 3_000, method: 'REFUND', operationType: 'ESTORNO' });
+
+      const of = classify([card, bank]);
+
+      expect(of(card)).toMatchObject({ classification: 'REFUND', lowConfidence: false });
+      expect(of(bank)).toMatchObject({ classification: 'REFUND', lowConfidence: false });
+    });
+
+    it('outra entrada no cartão é provável estorno, a revisar', () => {
+      const m = movement({ accountType: 'CREDIT', amountCents: 3_000, method: 'CARD' });
+
+      expect(classify([m])(m)).toMatchObject({ classification: 'REFUND', lowConfidence: true });
+    });
+
+    it('compra no cartão é gasto', () => {
+      const m = movement({ accountType: 'CREDIT', amountCents: -3_000, method: 'CARD' });
+
+      expect(classify([m])(m).classification).toBe('EXPENSE');
+    });
+  });
+
+  describe('regras', () => {
+    it('aplica classificação e categoria, pela descrição sem acento', () => {
+      const m = movement({ description: 'Padaria São João' });
+      const r = rule({ classification: 'IGNORED', categoryId: 'food' });
+
+      expect(classify([m], [r])(m)).toMatchObject({
+        classification: 'IGNORED',
+        classificationSource: 'RULE',
+        categoryId: 'food',
+        categorySource: 'RULE',
+        ruleId: r.id,
+      });
+    });
+
+    it('casa pela contraparte', () => {
+      const m = movement({ amountCents: 80_000, counterpartyName: 'Empresa Exemplo Ltda' });
+      const r = rule({
+        field: 'COUNTERPARTY',
+        contains: 'EMPRESA EXEMPLO',
+        direction: 'IN',
+        classification: 'INCOME',
+      });
+
+      expect(classify([m], [r])(m).classification).toBe('INCOME');
+    });
+
+    it('respeita a direção', () => {
+      const m = movement({ amountCents: 900, description: 'PADARIA' });
+
+      expect(classify([m], [rule({ classification: 'IGNORED' })])(m).classification).toBe(
+        'UNCLASSIFIED',
+      );
+    });
+
+    it('a regra mais nova vence', () => {
+      const m = movement({ description: 'PADARIA' });
+      const old = rule({ categoryId: 'old', createdAt: new Date('2026-01-01') });
+      const recent = rule({ categoryId: 'new', createdAt: new Date('2026-06-01') });
+
+      expect(classify([m], [old, recent])(m).categoryId).toBe('new');
+    });
+
+    it('no empate de data, vence o id maior (a criada por último)', () => {
+      const m = movement({ description: 'PADARIA' });
+      const createdAt = new Date('2026-06-01');
+      const first = rule({ id: 'r-a', categoryId: 'first', createdAt });
+      const second = rule({ id: 'r-b', categoryId: 'second', createdAt });
+
+      expect(classify([m], [second, first])(m).categoryId).toBe('second');
+    });
+
+    it('uma regra só de categoria mantém a classificação detectada', () => {
+      const m = movement({
+        amountCents: 500_000,
+        operationType: 'FOLHA_PAGAMENTO',
+        method: 'OTHER',
+      });
+      const r = rule({ contains: 'PIX', direction: 'IN', categoryId: 'salary' });
+
+      expect(classify([m], [r])(m)).toMatchObject({
+        classification: 'INCOME',
+        classificationSource: 'DETECTION',
+        categoryId: 'salary',
+        ruleId: r.id,
+      });
+    });
+
+    it('a regra vence o par: o que eu disse que é gasto não vira transferência', () => {
+      const out = movement({ accountId: 'a', amountCents: -25_000, description: 'PIX PADARIA' });
+      const inflow = movement({ accountId: 'b', amountCents: 25_000 });
+
+      const of = classify([out, inflow], [rule({ classification: 'EXPENSE' })]);
+
+      expect(of(out)).toMatchObject({ classification: 'EXPENSE', classificationSource: 'RULE' });
+      expect(of(inflow).classification).toBe('UNCLASSIFIED');
+    });
+
+    it('a regra vence a pista fraca', () => {
+      const m = movement({ description: 'PADARIA CAIXINHA', operationType: 'OUTROS' });
+
+      expect(classify([m], [rule({ classification: 'EXPENSE' })])(m)).toMatchObject({
+        classification: 'EXPENSE',
+        classificationSource: 'RULE',
+        lowConfidence: false,
+      });
+    });
+  });
+
+  describe('correção manual', () => {
+    it('vence regra e detecção, campo a campo', () => {
+      const m = movement({
+        description: 'PADARIA',
+        manualClassification: 'PERSON_REPAYMENT',
+      });
+      const r = rule({ classification: 'EXPENSE', categoryId: 'food' });
+
+      expect(classify([m], [r])(m)).toMatchObject({
+        classification: 'PERSON_REPAYMENT',
+        classificationSource: 'MANUAL',
+        categoryId: 'food',
+        categorySource: 'RULE',
+      });
+    });
+
+    it('"sem categoria" manual também vence a regra', () => {
+      const m = movement({ description: 'PADARIA', manualCategory: { categoryId: null } });
+
+      expect(classify([m], [rule({ categoryId: 'food' })])(m)).toMatchObject({
+        categoryId: null,
+        categorySource: 'MANUAL',
+        ruleId: null,
+      });
+    });
+
+    it('um lado corrigido à mão sai do par, e o outro volta ao padrão', () => {
+      const out = movement({
+        accountId: 'a',
+        amountCents: -25_000,
+        manualClassification: 'EXPENSE',
+      });
+      const inflow = movement({ accountId: 'b', amountCents: 25_000 });
+
+      const of = classify([out, inflow]);
+
+      expect(of(out)).toMatchObject({ classificationSource: 'MANUAL', linkedMovementId: null });
+      expect(of(inflow).classification).toBe('UNCLASSIFIED');
+    });
+
+    it('o pagamento no cartão corrigido à mão não pareia', () => {
+      const card = cardPayment({ manualClassification: 'REFUND' });
+      const debit = movement({ amountCents: -120_000 });
+
+      expect(classify([card, debit])(debit).classification).toBe('EXPENSE');
+    });
+  });
+});

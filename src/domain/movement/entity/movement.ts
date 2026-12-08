@@ -1,4 +1,11 @@
 import { type IProviderAccountType } from '@domain/open-finance/i-open-finance-provider';
+import {
+  type IAnnotation,
+  type IAnnotationSource,
+  type IClassification,
+  defaultAnnotation,
+  needsReview,
+} from '@domain/classification/entity/annotation';
 
 export const MOVEMENT_STATUSES = ['PENDING', 'POSTED'] as const;
 export type IMovementStatus = (typeof MOVEMENT_STATUSES)[number];
@@ -26,7 +33,7 @@ export interface IInstallment {
 
 /**
  * Os fatos de um lançamento, como o banco os reporta, já no formato do Dindin.
- * O usuário não edita nada disto: a anotação (etapa 3) mora ao lado.
+ * O usuário não edita nada disto: a anotação mora ao lado.
  */
 export interface IMovementFacts {
   readonly providerTransactionId: string;
@@ -48,11 +55,51 @@ export interface IMovementFacts {
   readonly providerCreatedAt: Date;
 }
 
+/** O que eu disse à mão sobre um movimento. `null` = deixar no automático. */
+export interface IManualAnnotation {
+  readonly classification: IClassification | null;
+  /** `{ categoryId: null }` = "sem categoria", escolhido por mim. */
+  readonly category: { readonly categoryId: string | null } | null;
+}
+
+/** Prefixo do `providerTransactionId` de um lançamento que eu digitei. */
+export const MANUAL_ID_PREFIX = 'manual:';
+
 export interface IMovement extends IMovementFacts {
   readonly id: string;
   readonly accountId: string;
-  readonly connectionId: string;
+  /** `null` no lançamento manual. */
+  readonly connectionId: string | null;
+  readonly manual: IManualAnnotation;
+  /** A anotação calculada; `null` até a primeira classificação. */
+  readonly annotation: IAnnotation | null;
   readonly deletedAt: Date | null;
+}
+
+export function isManualMovement(movement: Pick<IMovement, 'providerTransactionId'>): boolean {
+  return movement.providerTransactionId.startsWith(MANUAL_ID_PREFIX);
+}
+
+export interface IAnnotationView {
+  readonly classification: IClassification;
+  readonly classificationSource: IAnnotationSource;
+  readonly categoryId: string | null;
+  readonly categorySource: IAnnotationSource | null;
+  readonly ruleId: string | null;
+  readonly linkedMovementId: string | null;
+  readonly needsReview: boolean;
+}
+
+export function toAnnotationView(annotation: IAnnotation): IAnnotationView {
+  return {
+    classification: annotation.classification,
+    classificationSource: annotation.classificationSource,
+    categoryId: annotation.categoryId,
+    categorySource: annotation.categorySource,
+    ruleId: annotation.ruleId,
+    linkedMovementId: annotation.linkedMovementId,
+    needsReview: needsReview(annotation),
+  };
 }
 
 /** O que sai pela API. */
@@ -67,6 +114,8 @@ export interface IMovementView {
   readonly counterpartyName: string | null;
   readonly installment: IInstallment | null;
   readonly billId: string | null;
+  readonly isManual: boolean;
+  readonly annotation: IAnnotationView;
 }
 
 export function toMovementView(movement: IMovement): IMovementView {
@@ -81,6 +130,8 @@ export function toMovementView(movement: IMovement): IMovementView {
     counterpartyName: movement.counterpartyName,
     installment: movement.installment,
     billId: movement.billId,
+    isManual: isManualMovement(movement),
+    annotation: toAnnotationView(movement.annotation ?? defaultAnnotation(movement.amountCents)),
   };
 }
 

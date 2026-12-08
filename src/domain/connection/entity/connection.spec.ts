@@ -28,6 +28,7 @@ function account(overrides: Partial<IAccount>): IAccount {
   return {
     id: 'a-1',
     connectionId: 'c-1',
+    origin: 'PROVIDER',
     providerAccountId: 'p-1',
     stableKey: 'k',
     type: 'BANK',

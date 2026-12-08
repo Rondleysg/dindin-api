@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { isCivilDate } from '@shared/time/civil-date';
 import { MOVEMENT_STATUSES } from '@domain/movement/entity/movement';
+import { CLASSIFICATIONS } from '@domain/classification/entity/annotation';
+import { RULE_FIELDS } from '@domain/classification/entity/rule';
+import { AUTO } from '@domain/classification/services/annotate-movement-service';
 
 export const MAX_PAGE_SIZE = 200;
 
@@ -20,6 +23,17 @@ export const listMovementsQuerySchema = z
     from: civilDate.optional(),
     to: civilDate.optional(),
     status: z.enum(MOVEMENT_STATUSES).optional(),
+    review: z
+      .enum(['true', 'false'])
+      .transform((value) => value === 'true')
+      .optional(),
+    classification: z.enum(CLASSIFICATIONS).optional(),
+    /** `none` = sem categoria. */
+    categoryId: z
+      .string()
+      .min(1)
+      .transform((value) => (value === 'none' ? null : value))
+      .optional(),
     page: z.coerce.number().int().min(1).default(1),
     pageSize: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(50),
   })
@@ -29,3 +43,55 @@ export const listMovementsQuerySchema = z
   });
 
 export type IListMovementsQuery = z.infer<typeof listMovementsQuerySchema>;
+
+export const MAX_BULK_IDS = 200;
+const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'Id inválido');
+const MAX_TEXT = 120;
+
+const annotationFields = {
+  classification: z.union([z.enum(CLASSIFICATIONS), z.literal(AUTO)]).optional(),
+  categoryId: z.union([objectId, z.literal(AUTO), z.null()]).optional(),
+};
+
+function hasSomething(body: { classification?: unknown; categoryId?: unknown }): boolean {
+  return body.classification !== undefined || body.categoryId !== undefined;
+}
+const NOTHING_TO_CHANGE = { message: 'Informe a classificação ou a categoria' };
+
+export const annotateMovementSchema = z
+  .object({
+    ...annotationFields,
+    rule: z
+      .object({
+        field: z.enum(RULE_FIELDS),
+        contains: z.string().trim().min(1).max(MAX_TEXT),
+      })
+      .optional(),
+  })
+  .refine(hasSomething, NOTHING_TO_CHANGE);
+export type IAnnotateMovementBody = z.infer<typeof annotateMovementSchema>;
+
+export const bulkAnnotateSchema = z
+  .object({
+    ids: z.array(objectId).min(1).max(MAX_BULK_IDS),
+    ...annotationFields,
+  })
+  .refine(hasSomething, NOTHING_TO_CHANGE);
+export type IBulkAnnotateBody = z.infer<typeof bulkAnnotateSchema>;
+
+/** Um centavo a 1 bilhão de reais, com sinal: negativo sai. */
+const MAX_CENTS = 100_000_000_000;
+
+export const createManualMovementSchema = z.object({
+  accountId: objectId,
+  date: civilDate,
+  amountCents: z
+    .number()
+    .int('Em centavos inteiros')
+    .refine((value) => value !== 0, 'O valor não pode ser zero')
+    .refine((value) => Math.abs(value) <= MAX_CENTS, 'Valor grande demais'),
+  description: z.string().trim().min(1).max(MAX_TEXT),
+  classification: z.enum(CLASSIFICATIONS).optional(),
+  categoryId: objectId.optional(),
+});
+export type ICreateManualMovementBody = z.infer<typeof createManualMovementSchema>;

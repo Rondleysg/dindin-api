@@ -1,33 +1,72 @@
+import { randomUUID } from 'node:crypto';
 import { isValidObjectId, Types, type AnyBulkWriteOperation } from 'mongoose';
 import {
   type IInstallment,
+  type IManualAnnotation,
   type IMovement,
   type IMovementFacts,
+  MANUAL_ID_PREFIX,
 } from '@domain/movement/entity/movement';
 import {
+  type IAnnotationUpdate,
+  type IManualPatch,
   type IMovementFilter,
   type IMovementPage,
   type IMovementRepository,
+  type INewManualMovement,
   type IUpsertResult,
 } from '@domain/movement/repository/i-movement-repository';
+import { type IAnnotation, needsReview } from '@domain/classification/entity/annotation';
 import { MovementModel } from '@infrastructure/database/models/m-movement';
 
+type IId = { toString(): string };
+
+interface IAnnotationRecord extends Omit<
+  IAnnotation,
+  'categoryId' | 'ruleId' | 'linkedMovementId'
+> {
+  categoryId: IId | null;
+  ruleId: IId | null;
+  linkedMovementId: IId | null;
+}
+
 interface IMovementRecord extends Omit<IMovementFacts, 'installment'> {
-  _id: { toString(): string };
-  accountId: { toString(): string };
-  connectionId: { toString(): string };
+  _id: IId;
+  accountId: IId;
+  connectionId: IId | null;
   installment: IInstallment | null;
+  manual?: {
+    classification?: IManualAnnotation['classification'];
+    category?: { categoryId?: IId | null } | null;
+  } | null;
+  annotation?: IAnnotationRecord | null;
   deletedAt: Date | null;
 }
 
 /** Quantos ids por `$in`: o suficiente para um sync grande sem estourar o documento de consulta. */
 const CHUNK = 1_000;
 
+const idOrNull = (value: IId | null | undefined): string | null => value?.toString() ?? null;
+const objectIdOrNull = (value: string | null): Types.ObjectId | null =>
+  value === null ? null : new Types.ObjectId(value);
+
+function toAnnotation(record: IAnnotationRecord): IAnnotation {
+  return {
+    classification: record.classification,
+    classificationSource: record.classificationSource,
+    categoryId: idOrNull(record.categoryId),
+    categorySource: record.categorySource ?? null,
+    ruleId: idOrNull(record.ruleId),
+    linkedMovementId: idOrNull(record.linkedMovementId),
+    lowConfidence: record.lowConfidence,
+  };
+}
+
 function toMovement(record: IMovementRecord): IMovement {
   return {
     id: record._id.toString(),
     accountId: record.accountId.toString(),
-    connectionId: record.connectionId.toString(),
+    connectionId: idOrNull(record.connectionId),
     providerTransactionId: record.providerTransactionId,
     date: record.date,
     occurredAt: record.occurredAt,
@@ -43,7 +82,23 @@ function toMovement(record: IMovementRecord): IMovement {
     purchaseDate: record.purchaseDate ?? null,
     billId: record.billId ?? null,
     providerCreatedAt: record.providerCreatedAt,
+    manual: {
+      classification: record.manual?.classification ?? null,
+      category: record.manual?.category
+        ? { categoryId: idOrNull(record.manual.category.categoryId) }
+        : null,
+    },
+    annotation: record.annotation ? toAnnotation(record.annotation) : null,
     deletedAt: record.deletedAt ?? null,
+  };
+}
+
+function toAnnotationRecord(annotation: IAnnotation): Record<string, unknown> {
+  return {
+    ...annotation,
+    categoryId: objectIdOrNull(annotation.categoryId),
+    ruleId: objectIdOrNull(annotation.ruleId),
+    linkedMovementId: objectIdOrNull(annotation.linkedMovementId),
   };
 }
 
@@ -73,6 +128,10 @@ function chunks<T>(items: readonly T[]): T[][] {
   return result;
 }
 
+function validObjectIds(ids: readonly string[]): Types.ObjectId[] {
+  return ids.filter((id) => isValidObjectId(id)).map((id) => new Types.ObjectId(id));
+}
+
 export class MovementRepository implements IMovementRepository {
   async upsertMany(
     target: { readonly accountId: string; readonly connectionId: string },
@@ -100,6 +159,7 @@ export class MovementRepository implements IMovementRepository {
           updateOne: {
             filter: { providerTransactionId: fact.providerTransactionId },
             update: {
+              // Só os fatos: a anotação e o que eu disse à mão ficam intactos.
               $set: {
                 ...fact,
                 accountId: new Types.ObjectId(target.accountId),
@@ -146,6 +206,7 @@ export class MovementRepository implements IMovementRepository {
     const accountIds = filter.accountIds?.filter((id) => isValidObjectId(id));
     // Pediu contas, mas nenhuma é um id válido: nada a mostrar, sem ir ao banco.
     if (filter.accountIds && accountIds?.length === 0) return { items: [], total: 0 };
+    if (filter.categoryId && !isValidObjectId(filter.categoryId)) return { items: [], total: 0 };
 
     const query: Record<string, unknown> = { deletedAt: null };
     if (accountIds) query.accountId = { $in: accountIds.map((id) => new Types.ObjectId(id)) };
@@ -155,6 +216,11 @@ export class MovementRepository implements IMovementRepository {
         ...(filter.from ? { $gte: filter.from } : {}),
         ...(filter.to ? { $lte: filter.to } : {}),
       };
+    }
+    if (filter.needsReview !== undefined) query.needsReview = filter.needsReview;
+    if (filter.classification) query['annotation.classification'] = filter.classification;
+    if (filter.categoryId !== undefined) {
+      query['annotation.categoryId'] = objectIdOrNull(filter.categoryId);
     }
 
     const [records, total] = await Promise.all([
@@ -166,5 +232,92 @@ export class MovementRepository implements IMovementRepository {
       MovementModel.countDocuments(query),
     ]);
     return { items: records.map(toMovement), total };
+  }
+
+  async findById(id: string): Promise<IMovement | null> {
+    if (!isValidObjectId(id)) return null;
+    const record = await MovementModel.findOne({
+      _id: id,
+      deletedAt: null,
+    }).lean<IMovementRecord>();
+    return record ? toMovement(record) : null;
+  }
+
+  async existingIds(ids: readonly string[]): Promise<readonly string[]> {
+    const records = await MovementModel.find(
+      { _id: { $in: validObjectIds(ids) }, deletedAt: null },
+      { _id: 1 },
+    ).lean<{ _id: IId }[]>();
+    return records.map((record) => record._id.toString());
+  }
+
+  async listActive(): Promise<readonly IMovement[]> {
+    const records = await MovementModel.find({ deletedAt: null }).lean<IMovementRecord[]>();
+    return records.map(toMovement);
+  }
+
+  async saveAnnotations(updates: readonly IAnnotationUpdate[]): Promise<void> {
+    for (const batch of chunks(updates)) {
+      const operations: AnyBulkWriteOperation[] = batch.map(({ id, annotation }) => ({
+        updateOne: {
+          filter: { _id: new Types.ObjectId(id) },
+          update: {
+            $set: {
+              annotation: toAnnotationRecord(annotation),
+              needsReview: needsReview(annotation),
+            },
+          },
+        },
+      }));
+      await MovementModel.bulkWrite(operations, { ordered: false });
+    }
+  }
+
+  async setManual(ids: readonly string[], patch: IManualPatch): Promise<void> {
+    const set: Record<string, unknown> = {};
+    if (patch.classification !== undefined) set['manual.classification'] = patch.classification;
+    if (patch.category !== undefined) {
+      set['manual.category'] = patch.category
+        ? { categoryId: objectIdOrNull(patch.category.categoryId) }
+        : null;
+    }
+    if (Object.keys(set).length === 0) return;
+    await MovementModel.updateMany(
+      { _id: { $in: validObjectIds(ids) }, deletedAt: null },
+      { $set: set },
+    );
+  }
+
+  async createManual(movement: INewManualMovement, now: Date): Promise<IMovement> {
+    // Meio-dia em São Paulo: o instante cai no dia civil escolhido em qualquer fuso do Brasil.
+    const occurredAt = new Date(`${movement.date}T15:00:00.000Z`);
+    const record = await MovementModel.create({
+      providerTransactionId: `${MANUAL_ID_PREFIX}${randomUUID()}`,
+      accountId: new Types.ObjectId(movement.accountId),
+      connectionId: null,
+      date: movement.date,
+      occurredAt,
+      amountCents: movement.amountCents,
+      description: movement.description,
+      status: 'POSTED',
+      method: 'OTHER',
+      operationType: null,
+      counterpartyName: null,
+      installment: null,
+      purchaseDate: null,
+      billId: null,
+      providerCreatedAt: now,
+      manual: {
+        classification: movement.manual.classification,
+        category: movement.manual.category
+          ? { categoryId: objectIdOrNull(movement.manual.category.categoryId) }
+          : null,
+      },
+    });
+    return toMovement(record.toObject<IMovementRecord>());
+  }
+
+  async softDelete(id: string, now: Date): Promise<void> {
+    await MovementModel.updateOne({ _id: id }, { $set: { deletedAt: now } });
   }
 }
