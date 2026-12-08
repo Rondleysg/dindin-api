@@ -42,6 +42,7 @@ describe('parseEnv', () => {
         JWT_ACCESS_SECRET: SECRET,
         ACCESS_TOKEN_TTL_MINUTES: 15,
         REFRESH_TOKEN_TTL_DAYS: 30,
+        PLUGGY_BASE_URL: 'https://api.pluggy.ai',
       },
     });
   });
@@ -59,5 +60,32 @@ describe('parseEnv', () => {
     const result = parseEnv(minimal);
 
     expect(result.success && Object.isFrozen(result.env)).toBe(true);
+  });
+
+  describe('Pluggy', () => {
+    it('trata as credenciais vazias como ausentes', () => {
+      const result = parseEnv({ ...minimal, PLUGGY_CLIENT_ID: '', PLUGGY_CLIENT_SECRET: '' });
+
+      expect(result.success && result.env.PLUGGY_CLIENT_ID).toBeUndefined();
+    });
+
+    it('aceita as duas credenciais juntas', () => {
+      const result = parseEnv({
+        ...minimal,
+        PLUGGY_CLIENT_ID: 'id',
+        PLUGGY_CLIENT_SECRET: 'segredo',
+      });
+
+      expect(result.success && result.env.PLUGGY_CLIENT_SECRET).toBe('segredo');
+    });
+
+    it('recusa só uma das credenciais', () => {
+      const result = parseEnv({ ...minimal, PLUGGY_CLIENT_ID: 'id' });
+
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.issues.join('\n')).toContain('PLUGGY_CLIENT_SECRET');
+      }
+    });
   });
 });

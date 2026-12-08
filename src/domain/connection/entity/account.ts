@@ -1,0 +1,59 @@
+import { type IProviderAccountType } from '@domain/open-finance/i-open-finance-provider';
+
+export interface ICreditInfo {
+  readonly brand: string | null;
+  readonly limitCents: number | null;
+  readonly availableCents: number | null;
+  readonly closeDate: string | null;
+  readonly dueDate: string | null;
+}
+
+/** O que a conta é, segundo o banco, já no formato do Dindin. */
+export interface IAccountFacts {
+  readonly providerAccountId: string;
+  /**
+   * Hash de conector + tipo + número: a identidade que sobrevive a uma
+   * reconexão, quando a Pluggy troca todos os ids. O número em si não é guardado.
+   */
+  readonly stableKey: string;
+  readonly type: IProviderAccountType;
+  readonly subtype: string;
+  readonly name: string;
+  /** Últimos 4 dígitos, só para a conta ser reconhecível na tela. */
+  readonly numberLast4: string | null;
+  /** Centavos com o sinal de quem tem a conta: no cartão, a dívida é negativa. */
+  readonly balanceCents: number;
+  readonly currencyCode: string;
+  readonly credit: ICreditInfo | null;
+}
+
+export interface IAccount extends IAccountFacts {
+  readonly id: string;
+  readonly connectionId: string;
+  /** Maior `createdAt` da Pluggy já lido: o próximo sync pede só dali em diante. */
+  readonly transactionsCursor: Date | null;
+}
+
+export interface IAccountView {
+  readonly id: string;
+  readonly type: IProviderAccountType;
+  readonly subtype: string;
+  readonly name: string;
+  readonly numberLast4: string | null;
+  readonly balanceCents: number;
+  readonly currencyCode: string;
+  readonly credit: ICreditInfo | null;
+}
+
+export function toAccountView(account: IAccount): IAccountView {
+  return {
+    id: account.id,
+    type: account.type,
+    subtype: account.subtype,
+    name: account.name,
+    numberLast4: account.numberLast4,
+    balanceCents: account.balanceCents,
+    currencyCode: account.currencyCode,
+    credit: account.credit,
+  };
+}

@@ -1,0 +1,88 @@
+{
+  "id": "da275690-cb5e-454f-ac6d-42f51616121e",
+  "connector": {
+    "id": 2,
+    "name": "Pluggy Bank",
+    "primaryColor": "ef294b",
+    "institutionUrl": "https://pluggy.ai",
+    "country": "BR",
+    "type": "PERSONAL_BANK",
+    "credentials": [
+      {
+        "label": "User",
+        "name": "<name>",
+        "type": "text",
+        "placeholder": "",
+        "validation": "^user-.{2,50}$",
+        "validationMessage": "O user deve começar com \"user-\"",
+        "optional": false
+      },
+      {
+        "label": "Password",
+        "name": "<name>",
+        "type": "password",
+        "placeholder": "",
+        "validation": "^.{6,20}$",
+        "validationMessage": "A senha deve ter entre 6 e 20 caracteres",
+        "optional": false
+      }
+    ],
+    "imageUrl": "https://cdn.pluggy.ai/assets/connector-icons/sandbox.svg",
+    "hasMFA": false,
+    "health": {
+      "status": "ONLINE",
+      "stage": null
+    },
+    "products": [
+      "ACCOUNTS",
+      "CREDIT_CARDS",
+      "TRANSACTIONS",
+      "PAYMENT_DATA",
+      "INVESTMENTS",
+      "INVESTMENTS_TRANSACTIONS",
+      "IDENTITY",
+      "LOANS",
+      "ACCOUNT_STATEMENTS"
+    ],
+    "createdAt": "2020-09-07T00:08:06.588Z",
+    "isSandbox": true,
+    "isOpenFinance": false,
+    "updatedAt": "2026-12-07T16:27:19.735Z",
+    "supportsPaymentInitiation": false,
+    "supportsScheduledPayments": false,
+    "supportsSmartTransfers": false,
+    "supportsBoletoManagement": false,
+    "supportsAutomaticPix": false,
+    "supportsPixBiometric": false
+  },
+  "createdAt": "2026-12-07T16:29:24.947Z",
+  "updatedAt": "2026-12-07T16:29:37.186Z",
+  "status": "UPDATED",
+  "executionStatus": "SUCCESS",
+  "lastUpdatedAt": "2026-12-07T16:29:37.182Z",
+  "webhookUrl": null,
+  "error": null,
+  "clientUserId": null,
+  "consecutiveFailedLoginAttempts": 0,
+  "statusDetail": null,
+  "parameter": null,
+  "userAction": null,
+  "nextAutoSyncAt": null,
+  "autoSyncDisabledAt": null,
+  "consentExpiresAt": null,
+  "resourcesCollectedAt": null,
+  "hasResourcesPendingAuthorization": null,
+  "products": [
+    "ACCOUNTS",
+    "CREDIT_CARDS",
+    "TRANSACTIONS",
+    "PAYMENT_DATA",
+    "INVESTMENTS",
+    "INVESTMENTS_TRANSACTIONS",
+    "IDENTITY",
+    "BROKERAGE_NOTE",
+    "LOANS",
+    "EXCHANGE_OPERATIONS"
+  ],
+  "oauthRedirectUri": null
+}

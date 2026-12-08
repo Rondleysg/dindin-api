@@ -15,9 +15,16 @@ import { notFoundMiddleware } from '@application/middlewares/not-found-middlewar
 import { sanitizeMiddleware } from '@application/middlewares/sanitize-middleware';
 import { createGlobalRateLimit } from '@application/middlewares/rate-limit';
 import { createAuthModule } from '@configurations/factory/auth-factory';
+import {
+  createDefaultOpenFinanceProvider,
+  createOpenFinanceModule,
+} from '@configurations/factory/open-finance-factory';
+import { type IOpenFinanceProvider } from '@domain/open-finance/i-open-finance-provider';
 
 export interface ICreateAppOptions {
   readonly health?: IHealthDeps;
+  /** Os testes injetam o provedor falso; sem isto, vale o do ambiente. */
+  readonly openFinanceProvider?: IOpenFinanceProvider;
 }
 
 /**
@@ -67,10 +74,16 @@ export function createApp(options: ICreateAppOptions = {}): Express {
   );
 
   const auth = createAuthModule();
+  const openFinance = createOpenFinanceModule({
+    provider: options.openFinanceProvider ?? createDefaultOpenFinanceProvider(),
+    authMiddleware: auth.authMiddleware,
+  });
 
   const controllers: readonly IController[] = [
     new HealthController(options.health ?? { isDatabaseReady }),
     auth.controller,
+    openFinance.connectionController,
+    openFinance.movementController,
   ];
 
   const apiRouter = Router();

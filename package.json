@@ -19,7 +19,8 @@
     "test": "jest",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
-    "user:create": "tsx scripts/create-user.ts"
+    "user:create": "tsx scripts/create-user.ts",
+    "pluggy:spike": "tsx scripts/pluggy-spike.ts"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.2",
