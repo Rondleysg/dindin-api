@@ -15,8 +15,19 @@ import { validateBody } from '@application/middlewares/validator-middleware';
 import { createLoginRateLimit } from '@application/middlewares/rate-limit';
 import { loginSchema, type ILoginBody } from '@application/schemas/auth-schemas';
 import { type IController } from './i-controller';
+import { requestContext } from './request-context';
 
 export const REFRESH_COOKIE = 'dindin_refresh';
+
+export function refreshCookieOptions(secure: boolean, expires?: Date): CookieOptions {
+  return {
+    httpOnly: true,
+    secure,
+    sameSite: 'strict',
+    path: '/api/auth',
+    ...(expires ? { expires } : {}),
+  };
+}
 
 export interface IAuthControllerDeps {
   readonly loginService: LoginService;
@@ -46,13 +57,7 @@ export class AuthController implements IController {
   }
 
   private cookieOptions(expires?: Date): CookieOptions {
-    return {
-      httpOnly: true,
-      secure: this.deps.secureCookies,
-      sameSite: 'strict',
-      path: '/api/auth',
-      ...(expires ? { expires } : {}),
-    };
+    return refreshCookieOptions(this.deps.secureCookies, expires);
   }
 
   private respondWithSession(res: Response, result: IAuthResult): void {
@@ -75,7 +80,7 @@ export class AuthController implements IController {
 
   private readonly login = async (req: Request, res: Response): Promise<void> => {
     const body = req.body as ILoginBody;
-    this.respondWithSession(res, await this.deps.loginService.execute(body));
+    this.respondWithSession(res, await this.deps.loginService.execute(body, requestContext(req)));
   };
 
   private readonly refresh = async (req: Request, res: Response): Promise<void> => {

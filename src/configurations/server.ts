@@ -5,7 +5,6 @@ import cookieParser from 'cookie-parser';
 import { randomUUID } from 'node:crypto';
 import { pinoHttp } from 'pino-http';
 
-import { env } from '@configurations/env/env';
 import { logger } from '@infrastructure/logger/logger';
 import { isDatabaseReady } from '@infrastructure/database/mongo-connection';
 import { type IController } from '@application/controllers/i-controller';
@@ -19,12 +18,25 @@ import {
   createDefaultOpenFinanceProvider,
   createOpenFinanceModule,
 } from '@configurations/factory/open-finance-factory';
+import { createAccountDataModule } from '@configurations/factory/account-data-factory';
+import { env, isProduction } from '@configurations/env/env';
 import { type IOpenFinanceProvider } from '@domain/open-finance/i-open-finance-provider';
+import { type SyncAllConnectionsService } from '@domain/connection/services/sync-all-connections-service';
 
 export interface ICreateAppOptions {
   readonly health?: IHealthDeps;
   /** Os testes injetam o provedor falso; sem isto, vale o do ambiente. */
   readonly openFinanceProvider?: IOpenFinanceProvider;
+}
+
+export interface IApplication {
+  readonly app: Express;
+  readonly syncAllConnectionsService: SyncAllConnectionsService;
+}
+
+/** Só o app HTTP: é o que os testes usam. */
+export function createApp(options: ICreateAppOptions = {}): Express {
+  return createApplication(options).app;
 }
 
 /**
@@ -33,7 +45,7 @@ export interface ICreateAppOptions {
  * Monta o app sem abrir porta e sem conectar banco, para que o Supertest
  * exercite a aplicação inteira em memória. Toda feature nova entra aqui.
  */
-export function createApp(options: ICreateAppOptions = {}): Express {
+export function createApplication(options: ICreateAppOptions = {}): IApplication {
   const app = express();
 
   app.disable('x-powered-by');
@@ -74,15 +86,18 @@ export function createApp(options: ICreateAppOptions = {}): Express {
   );
 
   const auth = createAuthModule();
-  const openFinanceControllers = createOpenFinanceModule({
-    provider: options.openFinanceProvider ?? createDefaultOpenFinanceProvider(),
-    authMiddleware: auth.authMiddleware,
-  });
+  const provider = options.openFinanceProvider ?? createDefaultOpenFinanceProvider();
+  const openFinance = createOpenFinanceModule({ provider, authMiddleware: auth.authMiddleware });
 
   const controllers: readonly IController[] = [
     new HealthController(options.health ?? { isDatabaseReady }),
     auth.controller,
-    ...openFinanceControllers,
+    ...openFinance.controllers,
+    createAccountDataModule({
+      provider,
+      authMiddleware: auth.authMiddleware,
+      secureCookies: isProduction,
+    }),
   ];
 
   const apiRouter = Router();
@@ -95,5 +110,5 @@ export function createApp(options: ICreateAppOptions = {}): Express {
   app.use(notFoundMiddleware);
   app.use(errorMiddleware);
 
-  return app;
+  return { app, syncAllConnectionsService: openFinance.syncAllConnectionsService };
 }

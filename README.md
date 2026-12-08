@@ -73,16 +73,44 @@ Aliases: `@domain/*`, `@application/*`, `@infrastructure/*`, `@configurations/*`
 
 A numeração das etapas é única para este repositório e o [dindin-web](https://github.com/Rondleysg/dindin-web).
 
-| Etapa                                  | Entrega                                                                                                 |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| 0 — Fundação                           | ✅ Toolchain, env validado por Zod, hierarquia de erros, logger com `redact`, health/ready, Docker, CI  |
-| 1 — Login de um usuário só             | ✅ Login, refresh rotativo em cookie, logout, rota protegida, rate limit                                |
-| 2 — Conexões, contas e extrato         | ✅ Spike da Pluggy, adaptador e provedor falso, sync incremental, extrato unificado                     |
-| 3 — Classificação, categorias e regras | ✅ Anotação editável, detecção de fatura e transferência, regras, categorias, contas manuais            |
-| 4 — Cartões e faturas                  | ✅ Faturas fechadas lidas do banco, aberta e futuras derivadas, compras parceladas, parcelas projetadas |
-| 5 — Pessoas e rateio                   | ✅ Pessoas, rateio do movimento e da compra parcelada, agenda por parcela, recebimentos, data de início |
-| 6 — Assinaturas, receitas e o mês      | ✅ Recorrências que reconhecem o real e projetam o resto, assinatura prevista na fatura, resumo do mês  |
-| 7 — Endurecimento e uso diário         | ⏳                                                                                                      |
+| Etapa                                  | Entrega                                                                                                  |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| 0 — Fundação                           | ✅ Toolchain, env validado por Zod, hierarquia de erros, logger com `redact`, health/ready, Docker, CI   |
+| 1 — Login de um usuário só             | ✅ Login, refresh rotativo em cookie, logout, rota protegida, rate limit                                 |
+| 2 — Conexões, contas e extrato         | ✅ Spike da Pluggy, adaptador e provedor falso, sync incremental, extrato unificado                      |
+| 3 — Classificação, categorias e regras | ✅ Anotação editável, detecção de fatura e transferência, regras, categorias, contas manuais             |
+| 4 — Cartões e faturas                  | ✅ Faturas fechadas lidas do banco, aberta e futuras derivadas, compras parceladas, parcelas projetadas  |
+| 5 — Pessoas e rateio                   | ✅ Pessoas, rateio do movimento e da compra parcelada, agenda por parcela, recebimentos, data de início  |
+| 6 — Assinaturas, receitas e o mês      | ✅ Recorrências que reconhecem o real e projetam o resto, assinatura prevista na fatura, resumo do mês   |
+| 7 — Endurecimento e uso diário         | ✅ Sync automático a cada 6 h, avisos de conexão, exportação, exclusão total, auditoria, Sentry opcional |
+
+### O que a etapa 7 entregou
+
+| Rota                   | O que faz                                                                                       |
+| ---------------------- | ----------------------------------------------------------------------------------------------- |
+| `GET /api/connections` | Cada conexão agora traz `alerts`: o que fazer por ela, do mais grave ao mais leve               |
+| `GET /api/export`      | Tudo o que o Dindin guarda, num JSON só, como anexo (`dindin-AAAA-MM-DD.json`)                  |
+| `DELETE /api/account`  | Apaga tudo, inclusive os itens na Pluggy. Pede a senha e a frase `EXCLUIR TUDO`                 |
+| `GET /api/audit`       | Os últimos 50 registros de acesso: logins certos e errados, exportações, tentativas de exclusão |
+
+- **Sync automático**: um job dentro do processo da API sincroniza as conexões a cada `SYNC_INTERVAL_HOURS` (6 por padrão; 0 desliga), começando 30 s depois do boot.
+  - Só lê (`GET`) da Pluggy. Quem atualiza o item no banco é a própria Pluggy, a cada 24 h no Meu Pluggy.
+  - Duas travas: uma rodada não começa enquanto a anterior roda, e cada conexão usa o mesmo lock do botão "Sincronizar", que vale entre processos.
+  - Uma conexão sincronizada na última hora fica para a próxima rodada; a falha de uma não para as outras.
+- **Avisos da conexão** (`alerts`):
+  - `REAUTHORIZE`: o item está em `LOGIN_ERROR`. No Meu Pluggy, é o consentimento de 1 ano que venceu (`USER_AUTHORIZATION_EXPIRED`);
+  - `CONSENT_EXPIRED` e `CONSENT_EXPIRING`, este a partir de 30 dias antes;
+  - `OUTDATED`: a Pluggy não conseguiu atualizar na última tentativa;
+  - `STALE`: sem sincronizar há mais de 48 h.
+- **Exportação**: todas as coleções, menos as sessões, e sem o hash da senha. Uma coleção nova entra sozinha. A exportação fica registrada na auditoria.
+- **Exclusão**: com a senha de novo, porque um access token roubado não basta.
+  - A Pluggy vem primeiro (`DELETE /items/{id}`). Se ela falhar, nada é apagado aqui, e dá para tentar de novo.
+  - Depois, todas as coleções, inclusive o usuário e as sessões.
+  - Fica só um registro `ACCOUNT_DELETED`, sem IP nem navegador.
+  - O consentimento no banco pode precisar de revogação manual: ver [DEPLOY.md](DEPLOY.md#revogar-o-consentimento).
+- **Auditoria**: login certo e errado, exportação e exclusão, com IP e navegador. Nunca o e-mail ou a senha tentados. O Mongo apaga o que passa de 180 dias.
+- **Sentry opcional**: com `SENTRY_DSN`, os erros inesperados (500, `uncaughtException`, `unhandledRejection`) vão ao Sentry. Sem integrações automáticas e sem dado pessoal: nada de requisição, cookies, usuário ou breadcrumbs. Sem DSN, o SDK nem é carregado.
+- Documentos novos: [SECURITY.md](SECURITY.md), [DEPLOY.md](DEPLOY.md) e [BACKUP.md](BACKUP.md).
 
 ### O que a etapa 6 entregou
 

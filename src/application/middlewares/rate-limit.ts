@@ -33,3 +33,18 @@ export function createLoginRateLimit(): RateLimitRequestHandler {
     },
   });
 }
+
+/**
+ * Ação que pede a senha de novo (excluir a conta): 5 tentativas erradas por
+ * IP a cada 15 minutos.
+ */
+export function createSensitiveActionRateLimit(): RateLimitRequestHandler {
+  return rateLimit({
+    windowMs: 15 * 60_000,
+    limit: 5,
+    skipSuccessfulRequests: true,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { code: 'RATE_LIMITED', message: 'Muitas tentativas. Aguarde alguns minutos.' },
+  });
+}

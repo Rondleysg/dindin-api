@@ -301,6 +301,25 @@ describe('conexões e sync', () => {
       },
     );
 
+    it('com o consentimento vencido, a conexão pede nova autorização', async () => {
+      const id = await connected();
+      provider.updateItem(SANDBOX.itemId, {
+        status: 'LOGIN_ERROR',
+        executionStatus: 'USER_AUTHORIZATION_EXPIRED',
+      });
+
+      await sync(id).expect(200);
+      const list = await request(app).get('/api/connections').set('authorization', auth);
+
+      expect(list.body.connections[0].alerts).toEqual([
+        {
+          kind: 'REAUTHORIZE',
+          severity: 'danger',
+          message: expect.stringMatching(/^O consentimento venceu/) as string,
+        },
+      ]);
+    });
+
     it('PARTIAL_SUCCESS sem lançamentos atualizados lê só as contas', async () => {
       const id = await connected();
       provider.updateItem(SANDBOX.itemId, {

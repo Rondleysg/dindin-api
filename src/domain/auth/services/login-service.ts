@@ -1,5 +1,7 @@
 import { UnauthorizedError } from '@shared/errors';
 import { type IUserRepository } from '@domain/auth/repository/i-user-repository';
+import { NO_CONTEXT, type IRequestContext } from '@domain/audit/entity/audit-event';
+import { type IAuditRepository } from '@domain/audit/repository/i-audit-repository';
 import { type IPasswordHasher } from './i-password-hasher';
 import { issueSession, type IAuthResult, type IIssueSessionDeps } from './issue-session';
 
@@ -19,10 +21,16 @@ export class LoginService {
     private readonly deps: IIssueSessionDeps & {
       readonly userRepository: IUserRepository;
       readonly passwordHasher: IPasswordHasher;
+      readonly auditRepository: IAuditRepository;
     },
   ) {}
 
-  async execute(input: ILoginInput, now: Date = new Date()): Promise<IAuthResult> {
+  /** Toda tentativa fica na auditoria, certa ou errada, com o IP e o navegador. */
+  async execute(
+    input: ILoginInput,
+    context: IRequestContext = NO_CONTEXT,
+    now: Date = new Date(),
+  ): Promise<IAuthResult> {
     // Sem normalizeEmail aqui: um e-mail malformado só não é encontrado. Lançar
     // 422 diria ao atacante algo que o 401 não diz.
     const user = await this.deps.userRepository.findByEmail(input.email.trim().toLowerCase());
@@ -33,9 +41,12 @@ export class LoginService {
     const matches = await this.deps.passwordHasher.verify(hash, input.password);
 
     if (!user || !matches) {
+      await this.deps.auditRepository.record('LOGIN_FAILED', context, now);
       throw new UnauthorizedError(INVALID_CREDENTIALS_MESSAGE);
     }
-    return issueSession(this.deps, user, now);
+    const session = await issueSession(this.deps, user, now);
+    await this.deps.auditRepository.record('LOGIN_SUCCEEDED', context, now);
+    return session;
   }
 
   private getDummyHash(): Promise<string> {

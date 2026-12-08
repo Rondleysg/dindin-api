@@ -3,6 +3,7 @@ import request from 'supertest';
 import { createApp } from '@configurations/server';
 import { errorMiddleware } from '@application/middlewares/error-middleware';
 import { BusinessError, ValidationError } from '@shared/errors';
+import { setErrorReporter } from '@infrastructure/monitoring/error-reporter';
 
 const ready = { isDatabaseReady: () => true };
 
@@ -78,5 +79,35 @@ describe('respostas de erro', () => {
     expect(response.status).toBe(500);
     expect(response.body.code).toBe('INTERNAL_ERROR');
     expect(JSON.stringify(response.body)).not.toContain('hunter2');
+  });
+
+  describe('reporte de erros (Sentry)', () => {
+    const capture = jest.fn();
+    beforeEach(() => setErrorReporter({ capture, flush: () => Promise.resolve() }));
+    afterEach(() => setErrorReporter(null));
+
+    it('erro inesperado vai ao reporter, com o correlationId', async () => {
+      const error = new Error('defeito');
+      const app = express();
+      app.use((req, _res, next) => {
+        req.id = 'corr-1';
+        next();
+      });
+      app.get('/boom', () => {
+        throw error;
+      });
+      app.use(errorMiddleware);
+
+      await request(app).get('/boom').expect(500);
+
+      expect(capture).toHaveBeenCalledWith(error, { correlationId: 'corr-1', route: '/boom' });
+    });
+
+    it('erro esperado (AppError) não vai', async () => {
+      await request(appThrowing(new BusinessError('regra')))
+        .get('/boom')
+        .expect(409);
+      expect(capture).not.toHaveBeenCalled();
+    });
   });
 });

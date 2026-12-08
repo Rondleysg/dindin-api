@@ -70,3 +70,10 @@ export function addMonths(civilDate: string, months: number): string {
   const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
   return `${month}-${String(Math.min(day, lastDay)).padStart(2, '0')}`;
 }
+
+/** Quantos dias de `from` até `to` (datas civis); negativo se `to` vem antes. */
+export function daysBetween(from: string, to: string): number {
+  const start = Date.parse(`${from}T12:00:00Z`);
+  const end = Date.parse(`${to}T12:00:00Z`);
+  return Math.round((end - start) / 86_400_000);
+}
