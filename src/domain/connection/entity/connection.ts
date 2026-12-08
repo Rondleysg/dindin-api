@@ -1,0 +1,63 @@
+import { type IProviderConnector } from '@domain/open-finance/i-open-finance-provider';
+import { type IAccount, type IAccountView, toAccountView } from './account';
+
+/** Um item da Pluggy: uma instituição conectada. */
+export interface IConnection {
+  readonly id: string;
+  readonly itemId: string;
+  readonly connector: IProviderConnector;
+  readonly status: string;
+  readonly executionStatus: string | null;
+  /** O consentimento do Open Finance vale 1 ano. Depois, o item cai em `LOGIN_ERROR`. */
+  readonly consentExpiresAt: Date | null;
+  /** Quando a Pluggy atualizou o item pela última vez (no Meu Pluggy, a cada 24 h). */
+  readonly providerUpdatedAt: Date | null;
+  readonly lastSyncAt: Date | null;
+  readonly lastSyncError: string | null;
+  /** Preenchido enquanto um sync roda: é o lock. */
+  readonly syncStartedAt: Date | null;
+  readonly createdAt: Date;
+}
+
+export interface IConnectionView {
+  readonly id: string;
+  readonly itemId: string;
+  readonly institution: {
+    readonly name: string;
+    readonly imageUrl: string | null;
+    readonly primaryColor: string | null;
+  };
+  readonly isOpenFinance: boolean;
+  readonly isSandbox: boolean;
+  readonly status: string;
+  readonly consentExpiresAt: string | null;
+  readonly providerUpdatedAt: string | null;
+  readonly lastSyncAt: string | null;
+  readonly lastSyncError: string | null;
+  readonly isSyncing: boolean;
+  readonly accounts: readonly IAccountView[];
+}
+
+export function toConnectionView(
+  connection: IConnection,
+  accounts: readonly IAccount[],
+): IConnectionView {
+  return {
+    id: connection.id,
+    itemId: connection.itemId,
+    institution: {
+      name: connection.connector.name,
+      imageUrl: connection.connector.imageUrl,
+      primaryColor: connection.connector.primaryColor,
+    },
+    isOpenFinance: connection.connector.isOpenFinance,
+    isSandbox: connection.connector.isSandbox,
+    status: connection.status,
+    consentExpiresAt: connection.consentExpiresAt?.toISOString() ?? null,
+    providerUpdatedAt: connection.providerUpdatedAt?.toISOString() ?? null,
+    lastSyncAt: connection.lastSyncAt?.toISOString() ?? null,
+    lastSyncError: connection.lastSyncError,
+    isSyncing: connection.syncStartedAt !== null,
+    accounts: accounts.map(toAccountView),
+  };
+}

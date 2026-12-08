@@ -1,0 +1,170 @@
+import { AppError, BusinessError, NotFoundError } from '@shared/errors';
+import { addDays, toCivilDate } from '@shared/time/civil-date';
+import {
+  type IOpenFinanceProvider,
+  type IProviderTransaction,
+} from '@domain/open-finance/i-open-finance-provider';
+import { type IConnection } from '@domain/connection/entity/connection';
+import { type IAccount } from '@domain/connection/entity/account';
+import { type IConnectionRepository } from '@domain/connection/repository/i-connection-repository';
+import { type IAccountRepository } from '@domain/connection/repository/i-account-repository';
+import { type IMovementRepository } from '@domain/movement/repository/i-movement-repository';
+import { cardAmountConventionOf } from '@domain/movement/entity/movement';
+import { mapProviderTransaction } from '@domain/movement/services/map-provider-transaction';
+import { mapProviderAccount } from './map-provider-account';
+
+/**
+ * Quantos dias para trás cada sync relê, para pegar o que mudou sem ser novo:
+ * `PENDING → POSTED`, valor corrigido, deleção. Cobre o ciclo de uma fatura
+ * com folga.
+ */
+export const RECONCILE_DAYS = 60;
+/** Um lock mais velho que isso é de um processo que morreu no meio do sync. */
+export const SYNC_LOCK_STALE_MS = 10 * 60_000;
+/**
+ * Margem no cursor incremental: a Pluggy pode registrar lançamentos com
+ * `createdAt` levemente fora de ordem. Reler um pouco é grátis, porque o
+ * upsert é idempotente.
+ */
+const CURSOR_MARGIN_MS = 60 * 60_000;
+
+export const SYNC_IN_PROGRESS_MESSAGE = 'Já há uma sincronização em andamento para esta conexão';
+const GENERIC_SYNC_ERROR = 'A sincronização falhou. Tente de novo em instantes.';
+
+export interface ISyncSummary {
+  readonly accounts: number;
+  readonly created: number;
+  readonly updated: number;
+  readonly restored: number;
+  readonly deleted: number;
+}
+
+export interface ISyncConnectionDeps {
+  readonly provider: IOpenFinanceProvider;
+  readonly connectionRepository: IConnectionRepository;
+  readonly accountRepository: IAccountRepository;
+  readonly movementRepository: IMovementRepository;
+}
+
+function uniqueById(transactions: readonly IProviderTransaction[]): IProviderTransaction[] {
+  return [...new Map(transactions.map((t) => [t.id, t])).values()];
+}
+
+/**
+ * Sincroniza uma conexão: estado do item, contas e lançamentos.
+ *
+ * Por conta, duas leituras:
+ * - **incremental**, por `createdAtFrom`: tudo que a Pluggy registrou desde o
+ *   último sync, inclusive lançamento tardio com data antiga;
+ * - **conferência**, por `dateFrom`: os últimos {@link RECONCILE_DAYS} dias
+ *   inteiros, para ver o que mudou e o que sumiu.
+ *
+ * O primeiro sync lê o histórico todo de uma vez. Tudo é gravado pelo id da
+ * Pluggy, então sincronizar duas vezes não duplica nada.
+ */
+export class SyncConnectionService {
+  constructor(private readonly deps: ISyncConnectionDeps) {}
+
+  async execute(connectionId: string, now: Date = new Date()): Promise<ISyncSummary> {
+    const { connectionRepository } = this.deps;
+    const existing = await connectionRepository.findById(connectionId);
+    if (!existing) throw new NotFoundError('Conexão não encontrada');
+
+    const connection = await connectionRepository.acquireSyncLock(
+      connectionId,
+      now,
+      new Date(now.getTime() - SYNC_LOCK_STALE_MS),
+    );
+    if (!connection) throw new BusinessError(SYNC_IN_PROGRESS_MESSAGE);
+
+    try {
+      return await this.sync(connection, now);
+    } catch (error) {
+      // Erro esperado (Pluggy fora, item sumiu) tem mensagem para o usuário; o resto, não.
+      await connectionRepository.failSync(
+        connectionId,
+        error instanceof AppError ? error.message : GENERIC_SYNC_ERROR,
+      );
+      throw error;
+    }
+  }
+
+  private async sync(connection: IConnection, now: Date): Promise<ISyncSummary> {
+    const { provider, connectionRepository, accountRepository } = this.deps;
+    const item = await provider.getItem(connection.itemId);
+    const providerAccounts = await provider.listAccounts(connection.itemId);
+
+    const totals = {
+      accounts: providerAccounts.length,
+      created: 0,
+      updated: 0,
+      restored: 0,
+      deleted: 0,
+    };
+    for (const providerAccount of providerAccounts) {
+      const account = await accountRepository.upsert(
+        connection.id,
+        mapProviderAccount(providerAccount, item.connector),
+      );
+      const result = await this.syncTransactions(connection, account, item.connector, now);
+      totals.created += result.created;
+      totals.updated += result.updated;
+      totals.restored += result.restored;
+      totals.deleted += result.deleted;
+    }
+
+    await connectionRepository.finishSync(connection.id, item, now);
+    return totals;
+  }
+
+  private async syncTransactions(
+    connection: IConnection,
+    account: IAccount,
+    connector: IConnection['connector'],
+    now: Date,
+  ): Promise<Omit<ISyncSummary, 'accounts'>> {
+    const { provider, accountRepository, movementRepository } = this.deps;
+    const isFirstSync = account.transactionsCursor === null;
+    const reconcileFrom = addDays(toCivilDate(now), -RECONCILE_DAYS);
+
+    const fresh = isFirstSync
+      ? await provider.listTransactions(account.providerAccountId, {})
+      : await provider.listTransactions(account.providerAccountId, {
+          createdAtFrom: new Date(account.transactionsCursor.getTime() - CURSOR_MARGIN_MS),
+        });
+    const recent = isFirstSync
+      ? fresh
+      : await provider.listTransactions(account.providerAccountId, { dateFrom: reconcileFrom });
+
+    const context = {
+      accountType: account.type,
+      cardConvention: cardAmountConventionOf(connector),
+    };
+    const transactions = uniqueById([...fresh, ...recent]);
+    const result = await movementRepository.upsertMany(
+      { accountId: account.id, connectionId: connection.id },
+      transactions.map((transaction) => mapProviderTransaction(transaction, context)),
+      now,
+    );
+
+    // A conferência só vale para o que ela cobriu: dias inteiros depois de
+    // `reconcileFrom`. O próprio dia de corte fica de fora, por causa do fuso.
+    const recentIds = transactions
+      .filter((t) => toCivilDate(t.date) > reconcileFrom)
+      .map((t) => t.id);
+    const deleted = await movementRepository.softDeleteMissing(
+      account.id,
+      isFirstSync ? '0000-00-00' : reconcileFrom,
+      isFirstSync ? transactions.map((t) => t.id) : recentIds,
+      now,
+    );
+
+    const newest = transactions.reduce<Date | null>(
+      (max, t) => (max === null || t.createdAt > max ? t.createdAt : max),
+      account.transactionsCursor,
+    );
+    if (newest) await accountRepository.setTransactionsCursor(account.id, newest);
+
+    return { ...result, deleted };
+  }
+}

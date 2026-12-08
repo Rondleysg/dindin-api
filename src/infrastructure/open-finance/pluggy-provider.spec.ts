@@ -1,0 +1,369 @@
+import {
+  ProviderItemNotFoundError,
+  ProviderUnavailableError,
+} from '@domain/open-finance/provider-errors';
+import { PluggyProvider } from './pluggy-provider';
+
+const BASE_URL = 'https://pluggy.test';
+const ITEM_ID = '11111111-1111-4111-8111-111111111111';
+
+interface ICall {
+  readonly method: string;
+  readonly path: string;
+  readonly apiKey: string | null;
+}
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+const ITEM = {
+  id: ITEM_ID,
+  status: 'UPDATED',
+  executionStatus: 'SUCCESS',
+  consentExpiresAt: '2027-12-01T00:00:00.000Z',
+  lastUpdatedAt: '2026-12-07T10:00:00.000Z',
+  connector: { id: 601, name: 'Banco OF', isOpenFinance: true, isSandbox: false },
+};
+
+function transaction(id: string) {
+  return {
+    id,
+    accountId: 'acc-1',
+    date: '2026-12-05T03:00:00.000Z',
+    createdAt: '2026-12-06T10:00:00.000Z',
+    amount: -10,
+    type: 'DEBIT',
+    status: 'POSTED',
+    description: 'X',
+  };
+}
+
+/**
+ * Uma Pluggy de mentira: cada `POST /auth` emite uma chave nova (`key-1`,
+ * `key-2`…). `revoked` lista chaves que a Pluggy passa a recusar.
+ */
+function fakePluggy(routes: Record<string, (call: ICall) => Response> = {}) {
+  const calls: ICall[] = [];
+  const revoked = new Set<string>();
+  let issued = 0;
+  const fetch = jest.fn((input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    const headers = new Headers(init?.headers);
+    const call: ICall = {
+      method: init?.method ?? 'GET',
+      path: `${url.pathname}${url.search}`,
+      apiKey: headers.get('X-API-KEY'),
+    };
+    calls.push(call);
+    if (url.pathname === '/auth') {
+      issued += 1;
+      return Promise.resolve(json(200, { apiKey: `key-${issued}` }));
+    }
+    if (call.apiKey && revoked.has(call.apiKey)) {
+      return Promise.resolve(json(403, { code: 403, message: 'forbidden' }));
+    }
+    const route = routes[url.pathname];
+    return Promise.resolve(route ? route(call) : json(404, { code: 404 }));
+  });
+  return { fetch, calls, revoked, authCount: () => issued };
+}
+
+function provider(fake: ReturnType<typeof fakePluggy>, now: () => number = Date.now) {
+  return new PluggyProvider({
+    clientId: 'client-id',
+    clientSecret: 'client-secret',
+    baseUrl: BASE_URL,
+    fetch: fake.fetch,
+    now,
+  });
+}
+
+describe('PluggyProvider', () => {
+  describe('apiKey', () => {
+    it('autentica uma vez e reaproveita a chave', async () => {
+      const fake = fakePluggy({ [`/items/${ITEM_ID}`]: () => json(200, ITEM) });
+      const pluggy = provider(fake);
+
+      await pluggy.getItem(ITEM_ID);
+      await pluggy.getItem(ITEM_ID);
+
+      expect(fake.authCount()).toBe(1);
+      expect(fake.calls.filter((call) => call.path !== '/auth').map((call) => call.apiKey)).toEqual(
+        ['key-1', 'key-1'],
+      );
+    });
+
+    it('manda as credenciais no corpo do POST /auth', async () => {
+      const fake = fakePluggy({ [`/items/${ITEM_ID}`]: () => json(200, ITEM) });
+
+      await provider(fake).getItem(ITEM_ID);
+
+      const [, init] = fake.fetch.mock.calls[0] ?? [];
+      expect(init?.method).toBe('POST');
+      expect(JSON.parse(init?.body as string)).toEqual({
+        clientId: 'client-id',
+        clientSecret: 'client-secret',
+      });
+    });
+
+    it('renova a chave antes de ela vencer (2 h)', async () => {
+      let clock = 0;
+      const fake = fakePluggy({ [`/items/${ITEM_ID}`]: () => json(200, ITEM) });
+      const pluggy = provider(fake, () => clock);
+
+      await pluggy.getItem(ITEM_ID);
+      clock = 60 * 60_000; // 1 h: ainda vale
+      await pluggy.getItem(ITEM_ID);
+      clock = 115 * 60_000; // 1 h 55: perto demais do fim
+      await pluggy.getItem(ITEM_ID);
+
+      expect(fake.authCount()).toBe(2);
+      expect(fake.calls.at(-1)?.apiKey).toBe('key-2');
+    });
+
+    it('chave recusada antes da hora: renova e repete a chamada uma vez', async () => {
+      const fake = fakePluggy({ [`/items/${ITEM_ID}`]: () => json(200, ITEM) });
+      const pluggy = provider(fake);
+      await pluggy.getItem(ITEM_ID);
+      fake.revoked.add('key-1');
+
+      const item = await pluggy.getItem(ITEM_ID);
+
+      expect(item.id).toBe(ITEM_ID);
+      expect(fake.authCount()).toBe(2);
+    });
+
+    it('não entra em laço se a chave nova também for recusada', async () => {
+      const fake = fakePluggy({ [`/items/${ITEM_ID}`]: () => json(401, {}) });
+
+      await expect(provider(fake).getItem(ITEM_ID)).rejects.toBeInstanceOf(
+        ProviderUnavailableError,
+      );
+      expect(fake.authCount()).toBe(2);
+    });
+
+    it('chamadas simultâneas esperam a mesma autenticação', async () => {
+      const fake = fakePluggy({ [`/items/${ITEM_ID}`]: () => json(200, ITEM) });
+      const pluggy = provider(fake);
+
+      await Promise.all([
+        pluggy.getItem(ITEM_ID),
+        pluggy.getItem(ITEM_ID),
+        pluggy.getItem(ITEM_ID),
+      ]);
+
+      expect(fake.authCount()).toBe(1);
+    });
+
+    it('credenciais recusadas viram erro de provedor, sem o corpo da resposta', async () => {
+      const fetch = jest.fn(() => Promise.resolve(json(401, { message: 'CLIENT_SECRET_EXPIRED' })));
+      const pluggy = new PluggyProvider({
+        clientId: 'a',
+        clientSecret: 'b',
+        baseUrl: BASE_URL,
+        fetch: fetch,
+      });
+
+      await expect(pluggy.getItem(ITEM_ID)).rejects.toMatchObject({
+        statusCode: 502,
+        message: 'A Pluggy recusou as credenciais da aplicação',
+      });
+    });
+  });
+
+  describe('getItem', () => {
+    it('devolve o item no formato do domínio', async () => {
+      const fake = fakePluggy({ [`/items/${ITEM_ID}`]: () => json(200, ITEM) });
+
+      const item = await provider(fake).getItem(ITEM_ID);
+
+      expect(item).toEqual({
+        id: ITEM_ID,
+        status: 'UPDATED',
+        executionStatus: 'SUCCESS',
+        consentExpiresAt: new Date('2027-12-01T00:00:00.000Z'),
+        lastUpdatedAt: new Date('2026-12-07T10:00:00.000Z'),
+        connector: {
+          id: 601,
+          name: 'Banco OF',
+          imageUrl: null,
+          primaryColor: null,
+          isOpenFinance: true,
+          isSandbox: false,
+        },
+      });
+    });
+
+    it('404 vira item não encontrado', async () => {
+      await expect(provider(fakePluggy()).getItem(ITEM_ID)).rejects.toBeInstanceOf(
+        ProviderItemNotFoundError,
+      );
+    });
+
+    it('resposta fora do formato vira erro de provedor', async () => {
+      const fake = fakePluggy({ [`/items/${ITEM_ID}`]: () => json(200, { id: ITEM_ID }) });
+
+      await expect(provider(fake).getItem(ITEM_ID)).rejects.toBeInstanceOf(
+        ProviderUnavailableError,
+      );
+    });
+
+    it('resposta sem JSON vira erro de provedor', async () => {
+      const fake = fakePluggy({
+        [`/items/${ITEM_ID}`]: () => new Response('<html>', { status: 200 }),
+      });
+
+      await expect(provider(fake).getItem(ITEM_ID)).rejects.toBeInstanceOf(
+        ProviderUnavailableError,
+      );
+    });
+
+    it('rede fora do ar vira erro de provedor', async () => {
+      const fetch = jest.fn(() => Promise.reject(new TypeError('fetch failed')));
+      const pluggy = new PluggyProvider({
+        clientId: 'a',
+        clientSecret: 'b',
+        baseUrl: BASE_URL,
+        fetch: fetch,
+      });
+
+      await expect(pluggy.getItem(ITEM_ID)).rejects.toBeInstanceOf(ProviderUnavailableError);
+    });
+  });
+
+  describe('listAccounts', () => {
+    it('lista as contas do item', async () => {
+      const fake = fakePluggy({
+        '/accounts': () =>
+          json(200, {
+            results: [
+              { id: 'acc-1', type: 'BANK', subtype: 'CHECKING_ACCOUNT', balance: 10 },
+              {
+                id: 'acc-2',
+                type: 'CREDIT',
+                subtype: 'CREDIT_CARD',
+                name: 'Cartão',
+                creditData: { balanceDueDate: '2026-12-12T03:00:00.000Z' },
+              },
+            ],
+          }),
+      });
+
+      const accounts = await provider(fake).listAccounts(ITEM_ID);
+
+      expect(fake.calls.at(-1)?.path).toBe(`/accounts?itemId=${ITEM_ID}`);
+      expect(accounts).toMatchObject([
+        {
+          id: 'acc-1',
+          name: 'CHECKING_ACCOUNT',
+          balance: 10,
+          currencyCode: 'BRL',
+          creditData: null,
+        },
+        { id: 'acc-2', name: 'Cartão', balance: 0, creditData: { balanceDueDate: '2026-12-12' } },
+      ]);
+    });
+  });
+
+  describe('listTransactions', () => {
+    it('segue o cursor `next` até o fim', async () => {
+      const fake = fakePluggy({
+        '/v2/transactions': (call) =>
+          call.path.includes('after=page-2')
+            ? json(200, { results: [transaction('t-3')], next: null })
+            : json(200, {
+                results: [transaction('t-1'), transaction('t-2')],
+                next: 'accountId=acc-1&after=page-2',
+              }),
+      });
+
+      const transactions = await provider(fake).listTransactions('acc-1', {});
+
+      expect(transactions.map((t) => t.id)).toEqual(['t-1', 't-2', 't-3']);
+      expect(fake.calls.filter((call) => call.path.startsWith('/v2')).map((c) => c.path)).toEqual([
+        '/v2/transactions?accountId=acc-1',
+        '/v2/transactions?accountId=acc-1&after=page-2',
+      ]);
+    });
+
+    it('aceita `next` com o "?" na frente', async () => {
+      const fake = fakePluggy({
+        '/v2/transactions': (call) =>
+          call.path.includes('after=x')
+            ? json(200, { results: [], next: null })
+            : json(200, { results: [transaction('t-1')], next: '?accountId=acc-1&after=x' }),
+      });
+
+      await provider(fake).listTransactions('acc-1', {});
+
+      expect(fake.calls.at(-1)?.path).toBe('/v2/transactions?accountId=acc-1&after=x');
+    });
+
+    it('manda createdAtFrom ou dateFrom', async () => {
+      const fake = fakePluggy({ '/v2/transactions': () => json(200, { results: [] }) });
+      const pluggy = provider(fake);
+
+      await pluggy.listTransactions('acc-1', {
+        createdAtFrom: new Date('2026-12-01T00:00:00.000Z'),
+      });
+      await pluggy.listTransactions('acc-1', { dateFrom: '2026-10-08' });
+
+      const paths = fake.calls.filter((call) => call.path.startsWith('/v2')).map((c) => c.path);
+      expect(paths).toEqual([
+        '/v2/transactions?accountId=acc-1&createdAtFrom=2026-12-01T00%3A00%3A00.000Z',
+        '/v2/transactions?accountId=acc-1&dateFrom=2026-10-08',
+      ]);
+    });
+
+    it('descarta documento de terceiros e linha digitável', async () => {
+      const fake = fakePluggy({
+        '/v2/transactions': () =>
+          json(200, {
+            results: [
+              {
+                ...transaction('t-1'),
+                status: null,
+                description: null,
+                descriptionRaw: ' BOLETO ',
+                paymentData: {
+                  paymentMethod: 'BOLETO',
+                  payer: { name: 'Eu', documentNumber: { value: '123.456.789-00' } },
+                  receiver: { name: 'Loja', documentNumber: { value: '12.345.678/0001-00' } },
+                  boletoMetadata: { digitableLine: '1234' },
+                },
+                creditCardMetadata: { cardNumber: '1234', installmentNumber: 1 },
+              },
+            ],
+          }),
+      });
+
+      const [parsed] = await provider(fake).listTransactions('acc-1', {});
+
+      expect(parsed).toMatchObject({
+        status: 'POSTED',
+        description: 'BOLETO',
+        paymentMethod: 'BOLETO',
+        payerName: 'Eu',
+        receiverName: 'Loja',
+      });
+      expect(JSON.stringify(parsed)).not.toMatch(/123\.456|12\.345|digitable|cardNumber/);
+    });
+
+    it('erro no meio da paginação não devolve lista pela metade', async () => {
+      const fake = fakePluggy({
+        '/v2/transactions': (call) =>
+          call.path.includes('after=')
+            ? json(500, {})
+            : json(200, { results: [transaction('t-1')], next: 'accountId=acc-1&after=2' }),
+      });
+
+      await expect(provider(fake).listTransactions('acc-1', {})).rejects.toBeInstanceOf(
+        ProviderUnavailableError,
+      );
+    });
+  });
+});

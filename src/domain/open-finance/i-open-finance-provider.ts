@@ -1,0 +1,96 @@
+/**
+ * Porta do Open Finance. O domínio não conhece a Pluggy: conhece este contrato.
+ *
+ * Os tipos abaixo são o recorte do que o domínio usa, já validado pelo
+ * adaptador. O payload cru nunca sai da infraestrutura: documentos de
+ * terceiros, linha digitável e afins morrem no adaptador.
+ */
+
+export interface IProviderConnector {
+  readonly id: number;
+  readonly name: string;
+  readonly imageUrl: string | null;
+  readonly primaryColor: string | null;
+  readonly isOpenFinance: boolean;
+  readonly isSandbox: boolean;
+}
+
+export interface IProviderItem {
+  readonly id: string;
+  /** `UPDATED`, `UPDATING`, `LOGIN_ERROR`, `OUTDATED`, `WAITING_USER_INPUT`… */
+  readonly status: string;
+  readonly executionStatus: string | null;
+  readonly consentExpiresAt: Date | null;
+  readonly lastUpdatedAt: Date | null;
+  readonly connector: IProviderConnector;
+}
+
+export type IProviderAccountType = 'BANK' | 'CREDIT';
+
+export interface IProviderCreditData {
+  readonly brand: string | null;
+  readonly creditLimit: number | null;
+  readonly availableCreditLimit: number | null;
+  /** Data civil (`YYYY-MM-DD`) do fechamento da fatura atual. */
+  readonly balanceCloseDate: string | null;
+  /** Data civil (`YYYY-MM-DD`) do vencimento da fatura atual. */
+  readonly balanceDueDate: string | null;
+}
+
+export interface IProviderAccount {
+  readonly id: string;
+  readonly type: IProviderAccountType;
+  readonly subtype: string;
+  readonly name: string;
+  readonly marketingName: string | null;
+  /** Agência/conta ou final do cartão. Só serve para identificar a conta; não é guardado. */
+  readonly number: string | null;
+  /** Em reais, no sinal do provedor. */
+  readonly balance: number;
+  readonly currencyCode: string;
+  readonly creditData: IProviderCreditData | null;
+}
+
+export type IProviderTransactionStatus = 'PENDING' | 'POSTED';
+
+export interface IProviderTransaction {
+  readonly id: string;
+  readonly accountId: string;
+  /** Instante do lançamento (UTC). */
+  readonly date: Date;
+  /** Quando a Pluggy o registrou: é o cursor da sincronização incremental. */
+  readonly createdAt: Date;
+  /** Em reais, no sinal do provedor. */
+  readonly amount: number;
+  readonly type: 'DEBIT' | 'CREDIT';
+  readonly status: IProviderTransactionStatus;
+  readonly description: string;
+  /** `PIX`, `TED`, `BOLETO`, `CARTAO`, `PAGAMENTO_FATURA`… (Open Finance). */
+  readonly operationType: string | null;
+  /** `PIX`, `TED`, `BOLETO`… de `paymentData`. */
+  readonly paymentMethod: string | null;
+  readonly payerName: string | null;
+  readonly receiverName: string | null;
+  readonly installmentNumber: number | null;
+  readonly totalInstallments: number | null;
+  readonly purchaseDate: Date | null;
+  readonly billId: string | null;
+}
+
+/**
+ * `createdAtFrom` traz o que a Pluggy registrou desde então, mesmo com data
+ * antiga. `dateFrom` traz o que tem data a partir do dia, para conferir
+ * mudanças e deleções. A Pluggy não aceita os dois juntos.
+ */
+export type ITransactionQuery =
+  { readonly createdAtFrom: Date } | { readonly dateFrom: string } | Record<string, never>;
+
+export interface IOpenFinanceProvider {
+  /** @throws ProviderItemNotFoundError */
+  getItem(itemId: string): Promise<IProviderItem>;
+  listAccounts(itemId: string): Promise<readonly IProviderAccount[]>;
+  listTransactions(
+    accountId: string,
+    query: ITransactionQuery,
+  ): Promise<readonly IProviderTransaction[]>;
+}
