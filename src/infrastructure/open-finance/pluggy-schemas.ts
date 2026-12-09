@@ -78,6 +78,9 @@ const transactionSchema = z.object({
   date: instant,
   createdAt: instant,
   amount: z.number(),
+  currencyCode: z.string().nullish(),
+  /** O valor convertido para a moeda da conta, numa compra em outra moeda. */
+  amountInAccountCurrency: z.number().nullish(),
   type: z.enum(['DEBIT', 'CREDIT']),
   status: z.enum(['PENDING', 'POSTED']).nullish(),
   description: z.string().nullish(),
@@ -258,6 +261,17 @@ export function toProviderAccount(account: z.infer<typeof accountSchema>): IProv
   };
 }
 
+/**
+ * O valor em reais. Numa compra em outra moeda (assinatura em dólar no
+ * cartão), `amount` vem na moeda da compra; o que pesa na fatura é
+ * `amountInAccountCurrency`. O sinal segue o de `amount`.
+ */
+function amountInReais(transaction: z.infer<typeof transactionSchema>): number {
+  const converted = transaction.amountInAccountCurrency;
+  if (converted == null) return transaction.amount;
+  return transaction.amount < 0 ? -Math.abs(converted) : Math.abs(converted);
+}
+
 export function toProviderTransaction(
   transaction: z.infer<typeof transactionSchema>,
 ): IProviderTransaction {
@@ -268,7 +282,7 @@ export function toProviderTransaction(
     accountId: transaction.accountId,
     date: transaction.date,
     createdAt: transaction.createdAt,
-    amount: transaction.amount,
+    amount: amountInReais(transaction),
     type: transaction.type,
     // Sem status, o lançamento é tratado como efetivado: é o que a Pluggy assume.
     status: transaction.status ?? 'POSTED',

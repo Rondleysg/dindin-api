@@ -381,6 +381,38 @@ describe('PluggyProvider', () => {
       expect(JSON.stringify(parsed)).not.toMatch(/123\.456|12\.345|digitable|cardNumber/);
     });
 
+    it('compra em outra moeda vem em reais, com o sinal do provedor', async () => {
+      const fake = fakePluggy({
+        '/v2/transactions': () =>
+          json(200, {
+            results: [
+              {
+                ...transaction('t-usd'),
+                amount: 19.42,
+                currencyCode: 'USD',
+                amountInAccountCurrency: 114.4,
+              },
+              {
+                ...transaction('t-usd-refund'),
+                amount: -5,
+                currencyCode: 'USD',
+                amountInAccountCurrency: 29.5,
+              },
+              {
+                ...transaction('t-brl'),
+                amount: 12.3,
+                currencyCode: 'BRL',
+                amountInAccountCurrency: null,
+              },
+            ],
+          }),
+      });
+
+      const parsed = await provider(fake).listTransactions('acc-1', {});
+
+      expect(parsed.map((item) => item.amount)).toEqual([114.4, -29.5, 12.3]);
+    });
+
     it('erro no meio da paginação não devolve lista pela metade', async () => {
       const fake = fakePluggy({
         '/v2/transactions': (call) =>

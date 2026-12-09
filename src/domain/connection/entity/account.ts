@@ -54,8 +54,11 @@ export interface IAccount extends IAccountFacts {
   readonly factsVersion: number;
 }
 
-/** Sobe quando um fato novo do lançamento passa a ser gravado (2: a categoria do provedor). */
-export const TRANSACTION_FACTS_VERSION = 2;
+/**
+ * Sobe quando um fato do lançamento passa a ser gravado ou lido de outro jeito
+ * (2: a categoria do provedor; 3: a compra em outra moeda, convertida em reais).
+ */
+export const TRANSACTION_FACTS_VERSION = 3;
 
 export interface IAccountView {
   readonly id: string;
