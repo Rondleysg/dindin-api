@@ -403,3 +403,31 @@ A regra é a do Contaí, num usuário só e com datas civis (`src/domain/loan/`)
 | `DELETE /api/loans/:id`                    | Apaga, só sem lançamento ligado (senão, 409)                                                  |
 | `POST` e `DELETE /api/loans/:id/write-off` | Dá baixa como perda, e desfaz                                                                 |
 | `PATCH /api/movements/:id/annotation`      | Ganha `loanId` (ou `AUTO`): liga a parcela ou a saída do dinheiro a um empréstimo             |
+
+### O início
+
+`GET /api/dashboard?month=AAAA-MM` devolve o resumo do mês e, junto, os blocos do início. Cada bloco diz o seu eixo de tempo:
+
+| Bloco      | Eixo            | O que traz                                                                                                                                                                |
+| ---------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `previous` | o mês anterior  | A sobra realizada, o meu gasto e o gasto por categoria, para comparar                                                                                                     |
+| `trend`    | 6 meses         | Por mês: o que entrou, o meu gasto e a sobra realizada                                                                                                                    |
+| `pace`     | `MOVEMENT_DATE` | O meu gasto acumulado dia a dia, contra a média dos 3 meses anteriores no mesmo dia. Só entram na média meses inteiros, depois da data de início e do primeiro lançamento |
+| `wealth`   | `NOW`           | As contas (o saldo do banco, ou a soma da conta manual), o que se deve nos cartões, os empréstimos e as pessoas a receber, e o patrimônio                                 |
+| `upcoming` | `NOW`           | De hoje a 6 dias: faturas, recorrentes, parcelas de empréstimo e o que as pessoas pagam (com o saldo delas como teto)                                                     |
+| `insights` | o mês de hoje   | Até 4 frases com tom: o ritmo (a partir do dia 5, se fugir 10% da média), faturas perto de vencer ou vencidas, a sobra projetada e as parcelas atrasadas                  |
+
+- **O que se deve no cartão** é a última fatura fechada, se não foi quitada, mais a aberta. Fechadas mais antigas não contam: o que não foi pago passa para a seguinte.
+- **O patrimônio não tem histórico.** Refazer o saldo de meses atrás desfazendo os lançamentos não fecha com o saldo que os bancos mandam. Dinheiro que vai e volta sozinho de aplicação automática não aparece inteiro no extrato.
+
+### Investimentos (fase 3, adiada)
+
+`npm run pluggy:spike -- --investments --item <id> [--item <id>…]` lê, só com GET, o item, `/investments` e as transações de cada investimento, e grava em `.spike/<itemId>/investments.json`.
+
+Em 08/12/2026, nos 4 itens do Meu Pluggy:
+
+- vieram 6 CDBs indexados ao CDI, de 2 bancos, todos resgatados e com saldo zero;
+- `amountProfit`, `lastMonthRate` e `lastTwelveMonthsRate` não vieram;
+- 11 das 12 aplicações e resgates já batiam com o extrato no mesmo dia e com o mesmo valor, como transferência entre contas próprias.
+
+A aba ficou para quando houver investimento ativo.

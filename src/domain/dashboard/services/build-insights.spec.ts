@@ -1,0 +1,85 @@
+import { buildInsights, type IInsightsInput } from './build-insights';
+import { type ISpendingPace } from './build-spending-pace';
+
+const pace = (overrides: Partial<ISpendingPace>): ISpendingPace => ({
+  days: [],
+  today: 10,
+  spentCents: 100_000,
+  averageToDateCents: 100_000,
+  baseMonths: 3,
+  axis: 'MOVEMENT_DATE',
+  ...overrides,
+});
+
+const INPUT: IInsightsInput = {
+  month: '2026-12',
+  today: '2026-12-10',
+  pace: pace({}),
+  projectedLeftoverCents: 0,
+  bills: [],
+  loansOverdueCents: 0,
+};
+
+const codes = (input: Partial<IInsightsInput>) =>
+  buildInsights({ ...INPUT, ...input }).map((i) => `${i.tone} ${i.code}`);
+
+describe('buildInsights', () => {
+  it('o ritmo vira frase quando foge 10% da média', () => {
+    expect(codes({ pace: pace({ spentCents: 88_000 }) })).toEqual(['POSITIVE PACE_BELOW']);
+    expect(buildInsights({ ...INPUT, pace: pace({ spentCents: 88_000 }) })[0]!.text).toBe(
+      'você está gastando 12% menos que o normal para esta altura do mês',
+    );
+    expect(codes({ pace: pace({ spentCents: 95_000 }) })).toEqual([]);
+    expect(codes({ pace: pace({ spentCents: 115_000 }) })).toEqual(['ATTENTION PACE_ABOVE']);
+    expect(codes({ pace: pace({ spentCents: 140_000 }) })).toEqual(['NEGATIVE PACE_ABOVE']);
+  });
+
+  it('no começo do mês, ou sem meses para comparar, o ritmo fica quieto', () => {
+    expect(codes({ pace: pace({ today: 4, spentCents: 10 }) })).toEqual([]);
+    expect(codes({ pace: pace({ baseMonths: 0, spentCents: 10 }) })).toEqual([]);
+  });
+
+  it('avisa da fatura perto de vencer e da vencida, com o valor', () => {
+    const insights = buildInsights({
+      ...INPUT,
+      bills: [
+        { cardName: 'Roxo', dueDate: '2026-12-11', remainingCents: 30_000 },
+        { cardName: 'Azul', dueDate: '2026-12-05', remainingCents: 1_050 },
+        { cardName: 'Verde', dueDate: '2026-12-20', remainingCents: 9_000 },
+        { cardName: 'Cinza', dueDate: '2026-12-10', remainingCents: 0 },
+      ],
+    });
+
+    expect(insights.map((i) => i.text)).toEqual([
+      'a fatura Azul venceu e ainda falta R$ 10,50',
+      'a fatura Roxo vence amanhã e falta R$ 300,00',
+    ]);
+  });
+
+  it('fala da sobra projetada e das parcelas atrasadas', () => {
+    expect(
+      buildInsights({ ...INPUT, projectedLeftoverCents: -20_000, loansOverdueCents: 13_000 }).map(
+        (i) => i.text,
+      ),
+    ).toEqual([
+      'pelo que está previsto, o mês fecha R$ 200,00 no vermelho',
+      'há R$ 130,00 de parcelas de empréstimo em atraso',
+    ]);
+    expect(codes({ projectedLeftoverCents: 50_000 })).toEqual(['POSITIVE LEFTOVER_POSITIVE']);
+  });
+
+  it('negativas primeiro, no máximo 4; num mês que não é o atual, nada', () => {
+    const insights = buildInsights({
+      ...INPUT,
+      pace: pace({ spentCents: 50_000 }),
+      projectedLeftoverCents: -1,
+      loansOverdueCents: 1,
+      bills: [
+        { cardName: 'A', dueDate: '2026-12-01', remainingCents: 1 },
+        { cardName: 'B', dueDate: '2026-12-12', remainingCents: 1 },
+      ],
+    });
+    expect(insights.map((i) => i.tone)).toEqual(['NEGATIVE', 'NEGATIVE', 'ATTENTION', 'ATTENTION']);
+    expect(codes({ month: '2026-11', projectedLeftoverCents: -1 })).toEqual([]);
+  });
+});
