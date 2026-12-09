@@ -20,6 +20,7 @@ import { buildWealth, type IWealth } from './build-wealth';
 import { buildUpcoming, UPCOMING_DAYS, type IUpcoming } from './build-upcoming';
 import { buildInsights, type IInsight } from './build-insights';
 import { owedBills } from './owed-bills';
+import { displayName } from './display-name';
 import { type IIncomeSuggestion, suggestIncome } from '@domain/recurrence/services/suggest-income';
 
 /** Quantos meses a tendência mostra, contando o mês escolhido. */
@@ -44,6 +45,8 @@ export interface IDashboard extends IMonthSummary {
     readonly incomeCents: number;
     readonly myExpenseCents: number;
     readonly leftoverCents: number;
+    /** O saldo do mês nas contas: o que entrou menos o que saiu, classificado ou não. */
+    readonly cashBalanceCents: number;
   }[];
   readonly pace: ISpendingPace;
   readonly wealth: IWealth;
@@ -115,7 +118,7 @@ export class MonthSummaryService {
           .filter((bill) => bill.month === m)
           .map((bill) => ({
             cardId: card.id,
-            cardName: card.name,
+            cardName: displayName(card.name),
             dueDate: bill.dueDate,
             state: bill.state,
             totalCents: bill.totalCents,
@@ -126,7 +129,7 @@ export class MonthSummaryService {
     const openBills = cardBills.flatMap(({ card, bills }) =>
       owedBills(bills).map(({ bill, remainingCents }) => ({
         cardId: card.id,
-        cardName: card.name,
+        cardName: displayName(card.name),
         month: bill.month,
         dueDate: bill.dueDate,
         remainingCents,
@@ -238,6 +241,7 @@ export class MonthSummaryService {
         incomeCents: s.income.receivedCents,
         myExpenseCents: s.myExpense.myCents,
         leftoverCents: s.leftover.realizedCents,
+        cashBalanceCents: s.cash.balanceCents,
       })),
       pace,
       wealth: buildWealth({

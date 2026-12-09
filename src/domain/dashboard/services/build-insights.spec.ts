@@ -57,6 +57,23 @@ describe('buildInsights', () => {
     ]);
   });
 
+  it('junta as faturas do mesmo caso numa frase, com o total', () => {
+    const insights = buildInsights({
+      ...INPUT,
+      bills: [
+        { cardName: 'Roxo', dueDate: '2026-12-11', remainingCents: 30_000 },
+        { cardName: 'Azul', dueDate: '2026-12-11', remainingCents: 1_050 },
+        { cardName: 'Verde', dueDate: '2026-12-01', remainingCents: 9_000 },
+        { cardName: 'Cinza', dueDate: '2026-12-02', remainingCents: 1_000 },
+      ],
+    });
+
+    expect(insights.map((i) => i.text)).toEqual([
+      '2 faturas venceram e ainda falta R$ 100,00 no total',
+      '2 faturas vencem amanhã e falta R$ 310,50 no total',
+    ]);
+  });
+
   it('fala da sobra projetada e das parcelas atrasadas', () => {
     expect(
       buildInsights({ ...INPUT, projectedLeftoverCents: -20_000, loansOverdueCents: 13_000 }).map(
