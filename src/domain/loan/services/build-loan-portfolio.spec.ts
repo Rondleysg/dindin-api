@@ -6,7 +6,10 @@ import { buildLoanPortfolio, type ILoanPortfolioEntry } from './build-loan-portf
 const TODAY = '2026-10-21';
 
 function entry(
-  snapshot: Omit<ILoan, 'note' | 'createdAt' | 'status' | 'writtenOffOn' | 'contains'> &
+  snapshot: Omit<
+    ILoan,
+    'note' | 'createdAt' | 'status' | 'writtenOffOn' | 'contains' | 'priorPayments'
+  > &
     Partial<ILoan>,
   personName: string,
   paid: readonly [number, string][],
@@ -14,6 +17,7 @@ function entry(
   const loan: ILoan = {
     contains: null,
     note: null,
+    priorPayments: [],
     status: 'ACTIVE',
     writtenOffOn: null,
     createdAt: new Date('2026-01-01T12:00:00Z'),

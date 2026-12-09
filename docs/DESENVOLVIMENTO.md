@@ -390,6 +390,7 @@ A regra é a do Contaí, num usuário só e com datas civis (`src/domain/loan/`)
   - valor exato, de um empréstimo só: parcela sem revisão;
   - o resto: parcela de baixa confiança, em "a revisar".
   - Uma parcela marcada à mão sem empréstimo acha o empréstimo pelo texto; sem nenhum, fica em "a revisar".
+- **Recebimentos anteriores** (`priorPayments`, data e valor): o que foi recebido antes do Dindin, copiado de onde era anotado. Contam como parcelas recebidas, mas não têm lançamento. O reconhecimento só começa no dia seguinte ao último deles, para o Pix daquela época não ser contado duas vezes.
 - **Lucro realizado proporcional**: cada real recebido carrega a fração de lucro do contrato; o que passar do total é lucro puro.
 
 | Rota                                       | O que faz                                                                                     |

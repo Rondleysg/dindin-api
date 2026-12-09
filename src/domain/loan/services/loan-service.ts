@@ -10,6 +10,7 @@ import {
   type ILoan,
   type ILoanFrequency,
   type ILoanPayment,
+  type ILoanPriorPayment,
   type ILoanTerms,
 } from '../entity/loan';
 import { type ILoanRepository } from '../repository/i-loan-repository';
@@ -39,9 +40,14 @@ export interface ILoanInput {
   /** Como a pessoa aparece no extrato; vazio = o nome dela. */
   readonly contains?: string | null;
   readonly note?: string | null;
+  /** Recebimentos de antes do Dindin, sem lançamento no extrato. */
+  readonly priorPayments?: readonly ILoanPriorPayment[];
 }
 
-export type ILoanPreviewInput = Omit<ILoanInput, 'personId' | 'contains' | 'note'>;
+export type ILoanPreviewInput = Omit<
+  ILoanInput,
+  'personId' | 'contains' | 'note' | 'priorPayments'
+>;
 
 export interface ILoanView {
   readonly id: string;
@@ -56,6 +62,8 @@ export interface ILoanView {
   readonly lastDueDate: string;
   readonly contains: string | null;
   readonly note: string | null;
+  /** Recebimentos de antes do Dindin, do mais antigo para o mais novo. */
+  readonly priorPayments: readonly ILoanPriorPayment[];
   readonly status: ILoan['status'];
   readonly writtenOffOn: string | null;
   readonly returns: ILoanReturns;
@@ -132,6 +140,7 @@ function view(analysis: ILoanAnalysis, personName: string): ILoanView {
     lastDueDate: analysis.lastDueDate,
     contains: loan.contains,
     note: loan.note,
+    priorPayments: loan.priorPayments,
     status: loan.status,
     writtenOffOn: loan.writtenOffOn,
     returns: analysis.returns,
@@ -168,9 +177,12 @@ export class LoanService {
     }
     return loans.map((loan) => {
       const linked = byLoan.get(loan.id) ?? [];
-      const payments: ILoanPayment[] = linked
-        .filter((m) => m.annotation?.classification === 'LOAN_REPAYMENT' && m.amountCents > 0)
-        .map((m) => ({ movementId: m.id, date: m.date, amountCents: m.amountCents }));
+      const payments: ILoanPayment[] = [
+        ...loan.priorPayments.map((p) => ({ movementId: null, ...p })),
+        ...linked
+          .filter((m) => m.annotation?.classification === 'LOAN_REPAYMENT' && m.amountCents > 0)
+          .map((m) => ({ movementId: m.id, date: m.date, amountCents: m.amountCents })),
+      ];
       return { loan, payments, movements: linked };
     });
   }
@@ -227,7 +239,7 @@ export class LoanService {
 
   /** O retorno de um contrato antes de cadastrar: a taxa enquanto se digita. */
   preview(input: ILoanPreviewInput): ILoanReturns {
-    const terms = { ...input, personId: '', contains: null, note: null };
+    const terms = { ...input, personId: '', contains: null, note: null, priorPayments: [] };
     assertLoanTerms(terms);
     return loanReturns(terms);
   }
@@ -254,6 +266,7 @@ export class LoanService {
         firstDueDate: input.firstDueDate ?? current.firstDueDate,
         contains: input.contains !== undefined ? input.contains : current.contains,
         note: input.note !== undefined ? input.note : current.note,
+        priorPayments: input.priorPayments ?? current.priorPayments,
       },
       current.personId,
     );
@@ -316,6 +329,7 @@ export class LoanService {
       firstDueDate: input.firstDueDate,
       contains: normalizeContains(input.contains),
       note: normalizeNote(input.note),
+      priorPayments: [...(input.priorPayments ?? [])].sort((a, b) => a.date.localeCompare(b.date)),
     };
     assertLoanTerms(terms);
     return terms;

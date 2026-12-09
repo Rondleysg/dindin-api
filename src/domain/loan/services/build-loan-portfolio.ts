@@ -120,7 +120,8 @@ function flowEventsOf(entry: ILoanPortfolioEntry): IFlowEvent[] {
     analysis,
   );
   const payments = [...entry.payments].sort(
-    (a, b) => a.date.localeCompare(b.date) || a.movementId.localeCompare(b.movementId),
+    (a, b) =>
+      a.date.localeCompare(b.date) || (a.movementId ?? '').localeCompare(b.movementId ?? ''),
   );
   const receivedProfits = profitSlices(
     payments.map((p) => p.amountCents),

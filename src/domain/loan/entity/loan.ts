@@ -25,6 +25,15 @@ export const MAX_LOAN_CENTS = 100_000_000_000;
 export const MAX_LOAN_NOTE = 200;
 
 /**
+ * Um recebimento de antes do Dindin, copiado de onde eu anotava (o Contaí):
+ * conta como parcela recebida, mas não tem lançamento no extrato.
+ */
+export interface ILoanPriorPayment {
+  readonly date: string;
+  readonly amountCents: number;
+}
+
+/**
  * Dinheiro que eu emprestei a juros e recebo de volta em parcelas fixas.
  *
  * O contrato é a parcela, não a taxa: o combinado é "te empresto R$ 1.000 e
@@ -50,6 +59,8 @@ export interface ILoan {
    */
   readonly contains: string | null;
   readonly note: string | null;
+  /** Do mais antigo para o mais novo. Vazio no empréstimo cadastrado no Dindin. */
+  readonly priorPayments: readonly ILoanPriorPayment[];
   readonly status: ILoanStatus;
   readonly writtenOffOn: string | null;
   readonly createdAt: Date;
@@ -65,6 +76,7 @@ export interface ILoanTerms {
   readonly firstDueDate: string;
   readonly contains: string | null;
   readonly note: string | null;
+  readonly priorPayments: readonly ILoanPriorPayment[];
 }
 
 export interface ILoanPatch extends Partial<ILoanTerms> {
@@ -72,9 +84,12 @@ export interface ILoanPatch extends Partial<ILoanTerms> {
   readonly writtenOffOn?: string | null;
 }
 
-/** Um recebimento: um movimento do extrato ligado ao empréstimo. */
+/**
+ * Um recebimento: um movimento do extrato ligado ao empréstimo, ou um
+ * recebimento de antes do Dindin (`movementId` `null`).
+ */
 export interface ILoanPayment {
-  readonly movementId: string;
+  readonly movementId: string | null;
   readonly date: string;
   readonly amountCents: number;
 }
@@ -100,4 +115,19 @@ export function assertLoanTerms(terms: ILoanTerms): void {
   if (daysBetween(terms.lentOn, terms.firstDueDate) < 0) {
     throw invalid('firstDueDate', 'O primeiro vencimento é antes do empréstimo');
   }
+  if (terms.priorPayments.some((p) => daysBetween(terms.lentOn, p.date) < 0)) {
+    throw invalid('priorPayments', 'Há recebimento antes do empréstimo');
+  }
+  const prior = terms.priorPayments.reduce((acc, p) => acc + p.amountCents, 0);
+  if (prior > total) {
+    throw invalid('priorPayments', 'Os recebimentos anteriores passam do total das parcelas');
+  }
+}
+
+/** O último dia coberto pelos recebimentos anteriores; `null` sem nenhum. */
+export function lastPriorPaymentOn(loan: Pick<ILoan, 'priorPayments'>): string | null {
+  return loan.priorPayments.reduce<string | null>(
+    (latest, p) => (latest === null || p.date > latest ? p.date : latest),
+    null,
+  );
 }

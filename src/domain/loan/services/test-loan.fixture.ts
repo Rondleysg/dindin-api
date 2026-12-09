@@ -13,6 +13,7 @@ export function makeLoan(overrides: Partial<ILoan> = {}): ILoan {
     firstDueDate: '2026-02-05',
     contains: null,
     note: null,
+    priorPayments: [],
     status: 'ACTIVE',
     writtenOffOn: null,
     createdAt: new Date('2026-01-05T12:00:00Z'),

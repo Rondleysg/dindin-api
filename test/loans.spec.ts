@@ -16,6 +16,7 @@ interface ILoanBody {
   status: 'ACTIVE' | 'WRITTEN_OFF';
   writtenOffOn: string | null;
   contains: string | null;
+  priorPayments: { date: string; amountCents: number }[];
   returns: { totalExpectedCents: number; monthlyRatePercent: number | null };
   progress: {
     situation: string;
@@ -220,6 +221,42 @@ describe('empréstimos', () => {
     expect(installments[0]).toMatchObject({ number: 1, paidCents: 13_000, status: 'PAID' });
     // A 2ª venceu há 7 dias e faltam R$ 5.
     expect(installments[1]).toMatchObject({ paidCents: 12_500, status: 'OVERDUE' });
+  });
+
+  it('conta os recebimentos de antes do Dindin e não reconhece de novo o Pix daquela época', async () => {
+    const bia = await personId('Bia');
+    const beforeLending = await api.post('/api/loans', {
+      ...terms(bia),
+      priorPayments: [{ date: addDays(LENT_ON, -1), amountCents: 13_000 }],
+    });
+    expect(beforeLending.status).toBe(422);
+    const tooMuch = await api.post('/api/loans', {
+      ...terms(bia),
+      priorPayments: [{ date: FIRST_DUE, amountCents: 130_001 }],
+    });
+    expect(tooMuch.status).toBe(422);
+
+    const loan = await createLoan({
+      ...terms(bia),
+      contains: 'Beatriz Lima',
+      priorPayments: [{ date: FIRST_DUE, amountCents: 13_000 }],
+    });
+    expect(loan.priorPayments).toEqual([{ date: FIRST_DUE, amountCents: 13_000 }]);
+
+    // O Pix da 1ª parcela já está no recebimento anterior: não vira parcela de novo.
+    expect((await movementBy(PARCELA_EXATA.description)).annotation.classification).not.toBe(
+      'LOAN_REPAYMENT',
+    );
+    // O que veio depois continua reconhecido pelo extrato.
+    expect((await movementBy(PARCELA_PERTO.description)).annotation.loanId).toBe(loan.id);
+
+    const { loan: analyzed, payments, installments } = await detail(loan.id);
+    expect(analyzed.progress.receivedCents).toBe(25_500);
+    expect(payments.map((p) => p.amountCents)).toEqual([12_500]);
+    expect(installments[0]).toMatchObject({ paidCents: 13_000, status: 'PAID' });
+
+    const portfolio = await api.get('/api/loans/portfolio');
+    expect(portfolio.status).toBe(200);
   });
 
   it('liga à mão a saída do dinheiro e a parcela, e o resumo do mês mostra os dois', async () => {

@@ -20,6 +20,10 @@ function toLoan(record: ILoanRecord): ILoan {
     firstDueDate: record.firstDueDate,
     contains: record.contains ?? null,
     note: record.note ?? null,
+    priorPayments: (record.priorPayments ?? []).map((p) => ({
+      date: p.date,
+      amountCents: p.amountCents,
+    })),
     status: record.status,
     writtenOffOn: record.writtenOffOn ?? null,
     createdAt: record.createdAt,
