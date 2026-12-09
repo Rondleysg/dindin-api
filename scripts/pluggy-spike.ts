@@ -4,6 +4,8 @@
  *   npm run pluggy:spike                     cria um item no Pluggy Bank (user-ok / password-ok)
  *   npm run pluggy:spike -- --open-finance   cria um item no Sandbox Open Finance (#600)
  *   npm run pluggy:spike -- --item <itemId>  usa um item que já existe
+ *   npm run pluggy:spike -- --investments --item <id> [--item <id>…]
+ *                                            só lê os investimentos dos itens (GET)
  *
  * O Sandbox Open Finance pede consentimento: o script mostra o link, você
  * aprova no navegador e ele segue sozinho.
@@ -75,6 +77,27 @@ interface IBill {
   financeCharges?: unknown[] | null;
   billClosingDate?: string | null;
   [key: string]: unknown;
+}
+
+interface IInvestment {
+  id: string;
+  type?: string | null;
+  subtype?: string | null;
+  status?: string | null;
+  rateType?: string | null;
+  currencyCode?: string | null;
+  [key: string]: unknown;
+}
+
+interface IInvestmentTransaction {
+  type?: string | null;
+  movementType?: string | null;
+  [key: string]: unknown;
+}
+
+interface IItemDetail extends IItem {
+  products?: string[] | null;
+  statusDetail?: Record<string, unknown> | null;
 }
 
 interface IPage<T> {
@@ -297,17 +320,105 @@ function describeAccount(
   };
 }
 
+async function listPaged<T>(apiKey: string, path: string): Promise<T[]> {
+  const all: T[] = [];
+  const separator = path.includes('?') ? '&' : '?';
+  for (let page = 1; ; page += 1) {
+    const result = await call<IPage<T>>(`${path}${separator}page=${page}&pageSize=500`, { apiKey });
+    all.push(...result.results);
+    if (!result.totalPages || page >= result.totalPages) return all;
+  }
+}
+
+/** Em quantos itens cada campo vem preenchido: diz o que dá para usar sem mostrar valor. */
+function fieldPresence(items: readonly Record<string, unknown>[]): Record<string, number> {
+  const keys = new Set(items.flatMap((item) => Object.keys(item)));
+  return Object.fromEntries(
+    [...keys].sort().map((key) => [key, items.filter((item) => present(item[key])).length]),
+  );
+}
+
+/** Só leitura: o item, os investimentos e as transações de cada um. */
+async function spikeInvestments(apiKey: string, itemIds: readonly string[]): Promise<void> {
+  const report: Record<string, unknown>[] = [];
+  for (const [index, itemId] of itemIds.entries()) {
+    const item = await call<IItemDetail>(`/items/${itemId}`, { apiKey });
+    const investments = await listPaged<IInvestment>(apiKey, `/investments?itemId=${itemId}`);
+    const transactions: IInvestmentTransaction[][] = [];
+    for (const investment of investments) {
+      transactions.push(
+        await listPaged<IInvestmentTransaction>(
+          apiKey,
+          `/investments/${investment.id}/transactions`,
+        ),
+      );
+    }
+    const directory = join('.spike', itemId);
+    await mkdir(directory, { recursive: true });
+    await writeJson(directory, 'investments.json', {
+      item: scrub({
+        status: item.status,
+        products: item.products,
+        statusDetail: item.statusDetail,
+      }),
+      investments: investments.map((investment, i) => ({
+        investment: scrub(investment),
+        transactions: scrub(transactions[i]),
+      })),
+    });
+    const allTransactions = transactions.flat();
+    report.push({
+      item: `#${index + 1}`,
+      connector: item.connector?.name,
+      status: item.status,
+      executionStatus: item.executionStatus,
+      productsIncludeInvestments: item.products?.includes('INVESTMENTS') ?? '(ausente)',
+      statusDetailInvestments: item.statusDetail?.investments ?? '(ausente)',
+      investments: {
+        total: investments.length,
+        byType: countBy(investments, (i) => i.type ?? '(ausente)'),
+        bySubtype: countBy(investments, (i) => i.subtype ?? '(ausente)'),
+        byStatus: countBy(investments, (i) => i.status ?? '(ausente)'),
+        byRateType: countBy(investments, (i) => i.rateType ?? '(ausente)'),
+        fields: fieldPresence(investments),
+      },
+      transactions: {
+        total: allTransactions.length,
+        perInvestment: transactions.map((list) => list.length),
+        byType: countBy(allTransactions, (t) => t.type ?? '(ausente)'),
+        byMovementType: countBy(allTransactions, (t) => t.movementType ?? '(ausente)'),
+        fields: fieldPresence(allTransactions),
+      },
+    });
+  }
+  process.stdout.write(`
+Dados em .spike/<itemId>/investments.json
+
+${JSON.stringify(report, null, 2)}
+`);
+}
+
 async function writeJson(directory: string, file: string, data: unknown): Promise<void> {
   await writeFile(join(directory, file), `${JSON.stringify(data, null, 2)}\n`);
 }
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
-    options: { item: { type: 'string' }, 'open-finance': { type: 'boolean' } },
+    options: {
+      item: { type: 'string', multiple: true },
+      'open-finance': { type: 'boolean' },
+      investments: { type: 'boolean' },
+    },
   });
   const apiKey = await authenticate();
 
-  let itemId = values.item;
+  if (values.investments) {
+    if (!values.item?.length) throw new Error('Passe o item com --item <itemId>');
+    await spikeInvestments(apiKey, values.item);
+    return;
+  }
+
+  let itemId = values.item?.[0];
   if (!itemId && values['open-finance']) {
     itemId = await createItem(apiKey, OPEN_FINANCE_SANDBOX.connectorId, {
       cpf: OPEN_FINANCE_SANDBOX.cpf,
