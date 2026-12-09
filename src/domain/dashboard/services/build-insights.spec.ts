@@ -74,6 +74,23 @@ describe('buildInsights', () => {
     ]);
   });
 
+  it('avisa do que dava para não pagar no mês', () => {
+    const insights = buildInsights({
+      ...INPUT,
+      avoidableCosts: [
+        { name: 'IOF', monthCents: 1_500 },
+        { name: 'tarifas do banco', monthCents: 0 },
+        { name: 'multa e juros de atraso', monthCents: 900 },
+      ],
+    });
+
+    expect(insights).toContainEqual({
+      code: 'AVOIDABLE_COSTS',
+      tone: 'ATTENTION',
+      text: 'este mês já foram R$ 24,00 em IOF e multa e juros de atraso',
+    });
+  });
+
   it('fala da sobra projetada e das parcelas atrasadas', () => {
     expect(
       buildInsights({ ...INPUT, projectedLeftoverCents: -20_000, loansOverdueCents: 13_000 }).map(
