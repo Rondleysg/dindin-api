@@ -7,6 +7,7 @@ export type IItemReadPlan =
       readonly bankAccounts: boolean;
       readonly creditCards: boolean;
       readonly transactions: boolean;
+      readonly investments: boolean;
       readonly notice: string | null;
     };
 
@@ -26,6 +27,7 @@ const PRODUCT_LABEL = {
   bankAccounts: 'as contas',
   creditCards: 'os cartões',
   transactions: 'os lançamentos',
+  investments: 'os investimentos',
 } as const;
 
 /**
@@ -49,6 +51,7 @@ export function planItemRead(item: IProviderItem): IItemReadPlan {
     bankAccounts: fresh(item.productsUpdated.accounts),
     creditCards: fresh(item.productsUpdated.creditCards),
     transactions: fresh(item.productsUpdated.transactions),
+    investments: fresh(item.productsUpdated.investments),
   };
   const missing = (Object.keys(plan) as (keyof typeof plan)[])
     .filter((product) => !plan[product])

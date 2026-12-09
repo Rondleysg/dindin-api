@@ -26,14 +26,16 @@ describe('buildWealth', () => {
       cardsOwedCents: 120_000,
       loansCents: 30_000,
       peopleCents: 5_000,
+      investmentsCents: 70_000,
     });
 
     expect(wealth).toEqual({
       accountsCents: 507_500,
+      investmentsCents: 70_000,
       cardsOwedCents: 120_000,
       loansCents: 30_000,
       peopleCents: 5_000,
-      netCents: 507_500 + 30_000 + 5_000 - 120_000,
+      netCents: 507_500 + 70_000 + 30_000 + 5_000 - 120_000,
       axis: 'NOW',
     });
   });

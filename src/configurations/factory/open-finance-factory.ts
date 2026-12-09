@@ -40,6 +40,7 @@ import { AccountRepository } from '@infrastructure/database/repositories/account
 import { MovementRepository } from '@infrastructure/database/repositories/movement-repository';
 import { CategoryRepository } from '@infrastructure/database/repositories/category-repository';
 import { RuleRepository } from '@infrastructure/database/repositories/rule-repository';
+import { InvestmentRepository } from '@infrastructure/database/repositories/investment-repository';
 import { BillRepository } from '@infrastructure/database/repositories/bill-repository';
 import { PluggyProvider } from '@infrastructure/open-finance/pluggy-provider';
 import { FakeOpenFinanceProvider } from '@infrastructure/open-finance/fake-open-finance-provider';
@@ -105,6 +106,7 @@ export function createOpenFinanceModule(deps: {
   const categoryRepository = new CategoryRepository();
   const ruleRepository = new RuleRepository();
   const billRepository = new BillRepository();
+  const investmentRepository = new InvestmentRepository();
   const personRepository = new PersonRepository();
   const settingsRepository = new SettingsRepository();
   const purchaseSplitRepository = new PurchaseSplitRepository();
@@ -137,6 +139,7 @@ export function createOpenFinanceModule(deps: {
     accountRepository,
     movementRepository,
     billRepository,
+    investmentRepository,
     reclassifyService,
   });
 
@@ -191,6 +194,7 @@ export function createOpenFinanceModule(deps: {
     personService,
     recurrenceService,
     loanService,
+    investmentRepository,
   });
 
   const controllers: readonly IController[] = [

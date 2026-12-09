@@ -8,7 +8,7 @@ function item(overrides: Partial<IProviderItem> = {}): IProviderItem {
     executionStatus: 'SUCCESS',
     consentExpiresAt: null,
     lastUpdatedAt: null,
-    productsUpdated: { accounts: null, creditCards: null, transactions: null },
+    productsUpdated: { accounts: null, creditCards: null, transactions: null, investments: null },
     connector: {
       id: 601,
       name: 'Banco',
@@ -28,6 +28,7 @@ describe('planItemRead', () => {
       bankAccounts: true,
       creditCards: true,
       transactions: true,
+      investments: true,
       notice: null,
     });
   });
@@ -50,7 +51,12 @@ describe('planItemRead', () => {
     const plan = planItemRead(
       item({
         executionStatus: 'PARTIAL_SUCCESS',
-        productsUpdated: { accounts: true, creditCards: false, transactions: false },
+        productsUpdated: {
+          accounts: true,
+          creditCards: false,
+          transactions: false,
+          investments: false,
+        },
       }),
     );
 
@@ -59,8 +65,9 @@ describe('planItemRead', () => {
       bankAccounts: true,
       creditCards: false,
       transactions: false,
+      investments: false,
       notice:
-        'A Pluggy não atualizou os cartões e os lançamentos desta vez; ficou o que já estava aqui.',
+        'A Pluggy não atualizou os cartões, os lançamentos e os investimentos desta vez; ficou o que já estava aqui.',
     });
   });
 
@@ -72,7 +79,14 @@ describe('planItemRead', () => {
 
   it('isUpdated false fora de PARTIAL_SUCCESS não bloqueia', () => {
     const plan = planItemRead(
-      item({ productsUpdated: { accounts: false, creditCards: false, transactions: false } }),
+      item({
+        productsUpdated: {
+          accounts: false,
+          creditCards: false,
+          transactions: false,
+          investments: false,
+        },
+      }),
     );
 
     expect(plan).toMatchObject({ read: true, bankAccounts: true, transactions: true });

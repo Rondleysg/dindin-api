@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   type IProviderAccount,
   type IProviderBill,
+  type IProviderInvestment,
   type IProviderItem,
   type IProviderTransaction,
 } from '@domain/open-finance/i-open-finance-provider';
@@ -38,7 +39,12 @@ const itemSchema = z.object({
   consentExpiresAt: instant.nullish(),
   lastUpdatedAt: instant.nullish(),
   statusDetail: z
-    .object({ accounts: productDetail, creditCards: productDetail, transactions: productDetail })
+    .object({
+      accounts: productDetail,
+      creditCards: productDetail,
+      transactions: productDetail,
+      investments: productDetail,
+    })
     .nullish(),
   connector: connectorSchema,
 });
@@ -117,6 +123,41 @@ export const billsPageSchema = z.object({
   totalPages: z.number().int().nullish(),
 });
 
+/** Só o que o Dindin usa: número, CNPJ do emissor e dono ficam de fora. */
+const investmentSchema = z.object({
+  id: text,
+  name: z.string().nullish(),
+  type: text,
+  subtype: z.string().nullish(),
+  status: z.string().nullish(),
+  balance: z.number().nullish(),
+  currencyCode: z.string().nullish(),
+  dueDate: civilDateText.nullish(),
+  issuer: z.string().nullish(),
+});
+
+/** `GET /investments?itemId=`: paginado por `page`, até `totalPages`. */
+export const investmentsPageSchema = z.object({
+  results: z.array(investmentSchema),
+  totalPages: z.number().int().nullish(),
+});
+
+export function toProviderInvestment(
+  investment: z.infer<typeof investmentSchema>,
+): IProviderInvestment {
+  return {
+    id: investment.id,
+    name: investment.name?.trim() || investment.subtype?.trim() || investment.type,
+    type: investment.type,
+    subtype: investment.subtype?.trim() || null,
+    status: investment.status?.trim() || null,
+    balance: investment.balance ?? 0,
+    currencyCode: investment.currencyCode ?? 'BRL',
+    dueDate: investment.dueDate ?? null,
+    issuer: investment.issuer?.trim() || null,
+  };
+}
+
 export function parseItem(raw: unknown): IProviderItem {
   const item = itemSchema.parse(raw);
   return {
@@ -129,6 +170,7 @@ export function parseItem(raw: unknown): IProviderItem {
       accounts: item.statusDetail?.accounts?.isUpdated ?? null,
       creditCards: item.statusDetail?.creditCards?.isUpdated ?? null,
       transactions: item.statusDetail?.transactions?.isUpdated ?? null,
+      investments: item.statusDetail?.investments?.isUpdated ?? null,
     },
     connector: {
       id: item.connector.id,

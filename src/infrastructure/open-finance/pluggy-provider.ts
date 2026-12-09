@@ -3,6 +3,7 @@ import {
   type IOpenFinanceProvider,
   type IProviderAccount,
   type IProviderBill,
+  type IProviderInvestment,
   type IProviderItem,
   type IProviderTransaction,
   type ITransactionQuery,
@@ -15,6 +16,8 @@ import { logger } from '@infrastructure/logger/logger';
 import {
   accountsPageSchema,
   billsPageSchema,
+  investmentsPageSchema,
+  toProviderInvestment,
   parseItem,
   toProviderAccount,
   toProviderBill,
@@ -107,6 +110,19 @@ export class PluggyProvider implements IOpenFinanceProvider {
       const response = await this.request(`/bills?${params.toString()}`);
       const parsed = this.parse('bills', () => billsPageSchema.parse(response));
       all.push(...parsed.results.map((bill) => toProviderBill(accountId, bill)));
+      if (!parsed.totalPages || page >= parsed.totalPages) return all;
+    }
+  }
+
+  async listInvestments(itemId: string): Promise<readonly IProviderInvestment[]> {
+    const all: IProviderInvestment[] = [];
+    for (let page = 1; ; page += 1) {
+      const params = new URLSearchParams({ itemId, page: String(page) });
+      const response = await this.request(`/investments?${params.toString()}`, {
+        notFound: () => new ProviderItemNotFoundError(ITEM_NOT_FOUND_MESSAGE),
+      });
+      const parsed = this.parse('investments', () => investmentsPageSchema.parse(response));
+      all.push(...parsed.results.map(toProviderInvestment));
       if (!parsed.totalPages || page >= parsed.totalPages) return all;
     }
   }

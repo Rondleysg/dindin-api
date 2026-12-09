@@ -22,6 +22,8 @@ import { buildInsights, type IInsight } from './build-insights';
 import { owedBills } from './owed-bills';
 import { displayName } from './display-name';
 import { buildAvoidableCosts, type IAvoidableCosts } from './build-avoidable-costs';
+import { type IInvestmentRepository } from '@domain/investment/repository/i-investment-repository';
+import { countsInWealth } from '@domain/investment/entity/investment';
 import { type IIncomeSuggestion, suggestIncome } from '@domain/recurrence/services/suggest-income';
 
 /** Quantos meses a tendência mostra, contando o mês escolhido. */
@@ -67,6 +69,7 @@ export interface IMonthSummaryDeps {
   readonly personService: PersonService;
   readonly recurrenceService: RecurrenceService;
   readonly loanService: LoanService;
+  readonly investmentRepository: IInvestmentRepository;
   readonly today?: () => string;
 }
 
@@ -91,6 +94,7 @@ export class MonthSummaryService {
       loans,
       loanViews,
       recurrences,
+      investments,
     ] = await Promise.all([
       this.deps.movementRepository.listActive(),
       this.deps.accountRepository.listAll(),
@@ -107,6 +111,7 @@ export class MonthSummaryService {
       this.deps.loanService.withPayments(),
       this.deps.loanService.list(),
       this.deps.recurrenceService.list(),
+      this.deps.investmentRepository.listAll(),
     ]);
 
     const cardBills = await Promise.all(
@@ -262,6 +267,9 @@ export class MonthSummaryService {
         cardsOwedCents: openBills.reduce((total, b) => total + b.remainingCents, 0),
         loansCents: activeLoans.reduce((total, l) => total + l.progress.remainingCents, 0),
         peopleCents: outstandingCents,
+        investmentsCents: investments
+          .filter(countsInWealth)
+          .reduce((total, i) => total + i.balanceCents, 0),
       }),
       upcoming: buildUpcoming({
         today,

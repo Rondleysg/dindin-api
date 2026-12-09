@@ -14,6 +14,8 @@ import { mapProviderTransaction } from '@domain/movement/services/map-provider-t
 import { type ReclassifyService } from '@domain/classification/services/reclassify-service';
 import { mapProviderBill } from '@domain/card/entity/bill';
 import { type IBillRepository } from '@domain/card/repository/i-bill-repository';
+import { mapProviderInvestment } from '@domain/investment/entity/investment';
+import { type IInvestmentRepository } from '@domain/investment/repository/i-investment-repository';
 import { mapProviderAccount } from './map-provider-account';
 import { planItemRead } from './plan-item-read';
 
@@ -33,6 +35,8 @@ export const SYNC_LOCK_STALE_MS = 10 * 60_000;
 const CURSOR_MARGIN_MS = 60 * 60_000;
 
 export const SYNC_IN_PROGRESS_MESSAGE = 'Já há uma sincronização em andamento para esta conexão';
+const INVESTMENTS_NOT_READ =
+  'A Pluggy não mandou os investimentos desta vez; ficou o que já estava aqui.';
 const GENERIC_SYNC_ERROR = 'A sincronização falhou. Tente de novo em instantes.';
 
 export interface ISyncSummary {
@@ -51,6 +55,7 @@ export interface ISyncConnectionDeps {
   readonly accountRepository: IAccountRepository;
   readonly movementRepository: IMovementRepository;
   readonly billRepository: IBillRepository;
+  readonly investmentRepository: IInvestmentRepository;
   /** Depois de gravar os fatos, anota o que chegou (e refaz os pares). */
   readonly reclassifyService: ReclassifyService;
 }
@@ -140,13 +145,38 @@ export class SyncConnectionService {
       totals.deleted += result.deleted;
     }
 
+    const investmentsRead = plan.investments ? await this.syncInvestments(connection) : true;
+    const notice = investmentsRead
+      ? plan.notice
+      : [plan.notice, INVESTMENTS_NOT_READ].filter(Boolean).join(' ');
+
     await this.deps.reclassifyService.execute();
     await connectionRepository.finishSync(connection.id, item, {
       now,
       readData: true,
-      notice: plan.notice,
+      notice,
     });
-    return { ...totals, notice: plan.notice };
+    return { ...totals, notice };
+  }
+
+  /**
+   * Os investimentos são o saldo de agora, sem histórico. A Pluggy fora do ar
+   * aqui não derruba o sync: fica o que já estava gravado, o extrato segue em
+   * dia, e o aviso da conexão conta o que faltou.
+   */
+  private async syncInvestments(connection: IConnection): Promise<boolean> {
+    let investments;
+    try {
+      investments = await this.deps.provider.listInvestments(connection.itemId);
+    } catch (error) {
+      if (error instanceof AppError) return false;
+      throw error;
+    }
+    await this.deps.investmentRepository.replaceForConnection(
+      connection.id,
+      investments.map(mapProviderInvestment),
+    );
+    return true;
   }
 
   private async syncTransactions(
