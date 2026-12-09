@@ -90,22 +90,36 @@ export function buildInsights(input: IInsightsInput): readonly IInsight[] {
     }
   }
 
-  for (const bill of input.bills) {
-    if (bill.remainingCents <= 0) continue;
+  // Várias faturas no mesmo caso viram uma frase só, com o total.
+  const owing = input.bills.filter((bill) => bill.remainingCents > 0);
+  const overdue = owing.filter((bill) => daysBetween(input.today, bill.dueDate) < 0);
+  if (overdue.length > 0) {
+    const total = formatBrl(overdue.reduce((sum, bill) => sum + bill.remainingCents, 0));
+    insights.push({
+      code: 'BILL_OVERDUE',
+      tone: 'NEGATIVE',
+      text:
+        overdue.length === 1
+          ? `a fatura ${overdue[0]!.cardName} venceu e ainda falta ${total}`
+          : `${overdue.length} faturas venceram e ainda falta ${total} no total`,
+    });
+  }
+  const soonByDays = new Map<number, typeof owing>();
+  for (const bill of owing) {
     const days = daysBetween(input.today, bill.dueDate);
-    if (days < 0) {
-      insights.push({
-        code: 'BILL_OVERDUE',
-        tone: 'NEGATIVE',
-        text: `a fatura ${bill.cardName} venceu e ainda falta ${formatBrl(bill.remainingCents)}`,
-      });
-    } else if (days <= BILL_SOON_DAYS) {
-      insights.push({
-        code: 'BILL_DUE_SOON',
-        tone: 'ATTENTION',
-        text: `a fatura ${bill.cardName} ${whenDue(days)} e falta ${formatBrl(bill.remainingCents)}`,
-      });
-    }
+    if (days < 0 || days > BILL_SOON_DAYS) continue;
+    soonByDays.set(days, [...(soonByDays.get(days) ?? []), bill]);
+  }
+  for (const [days, bills] of [...soonByDays].sort((a, b) => a[0] - b[0])) {
+    const total = formatBrl(bills.reduce((sum, bill) => sum + bill.remainingCents, 0));
+    insights.push({
+      code: 'BILL_DUE_SOON',
+      tone: 'ATTENTION',
+      text:
+        bills.length === 1
+          ? `a fatura ${bills[0]!.cardName} ${whenDue(days)} e falta ${total}`
+          : `${bills.length} faturas ${whenDue(days).replace('vence', 'vencem')} e falta ${total} no total`,
+    });
   }
 
   if (input.loansOverdueCents > 0) {
