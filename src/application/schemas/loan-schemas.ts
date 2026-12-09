@@ -31,6 +31,10 @@ const termsFields = {
 const extraFields = {
   contains: z.string().trim().max(80).nullable().optional(),
   note: z.string().trim().max(MAX_LOAN_NOTE).nullable().optional(),
+  priorPayments: z
+    .array(z.object({ date: civilDate, amountCents: positiveCents }))
+    .max(MAX_LOAN_INSTALLMENTS, `No máximo ${MAX_LOAN_INSTALLMENTS} recebimentos`)
+    .optional(),
 };
 
 export const createLoanSchema = z.object({ personId: objectId, ...termsFields, ...extraFields });
