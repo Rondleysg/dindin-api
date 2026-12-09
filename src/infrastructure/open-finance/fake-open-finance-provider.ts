@@ -3,6 +3,7 @@ import {
   type IProviderAccount,
   type IProviderBill,
   type IProviderInvestment,
+  type IProviderInvestmentTransaction,
   type IProviderItem,
   type IProviderTransaction,
   type ITransactionQuery,
@@ -16,6 +17,10 @@ export interface IFakeItemData {
   readonly transactions: readonly IProviderTransaction[];
   readonly bills?: readonly IProviderBill[];
   readonly investments?: readonly IProviderInvestment[];
+  /** As aplicações e resgates, pelo id do investimento. */
+  readonly investmentTransactions?: Readonly<
+    Record<string, readonly IProviderInvestmentTransaction[]>
+  >;
 }
 
 /**
@@ -32,6 +37,7 @@ export class FakeOpenFinanceProvider implements IOpenFinanceProvider {
   private readonly transactions = new Map<string, IProviderTransaction>();
   private readonly bills = new Map<string, IProviderBill>();
   private readonly investments = new Map<string, IProviderInvestment[]>();
+  private readonly investmentTransactions = new Map<string, IProviderInvestmentTransaction[]>();
   /** Os itens apagados, na ordem, para os testes conferirem a exclusão da conta. */
   readonly deletedItems: string[] = [];
   /** Quantas vezes cada consulta foi feita, para os testes conferirem o incremental. */
@@ -47,6 +53,17 @@ export class FakeOpenFinanceProvider implements IOpenFinanceProvider {
     for (const transaction of data.transactions) this.upsertTransaction(transaction);
     for (const bill of data.bills ?? []) this.upsertBill(bill);
     this.investments.set(data.item.id, [...(data.investments ?? [])]);
+    for (const [investmentId, transactions] of Object.entries(data.investmentTransactions ?? {})) {
+      this.setInvestmentTransactions(investmentId, transactions);
+    }
+  }
+
+  /** As aplicações e resgates que o banco manda agora para um investimento. */
+  setInvestmentTransactions(
+    investmentId: string,
+    transactions: readonly IProviderInvestmentTransaction[],
+  ): void {
+    this.investmentTransactions.set(investmentId, [...transactions]);
   }
 
   /** Os investimentos que o banco manda agora, no lugar dos de antes. */
@@ -111,6 +128,12 @@ export class FakeOpenFinanceProvider implements IOpenFinanceProvider {
 
   listInvestments(itemId: string): Promise<readonly IProviderInvestment[]> {
     return Promise.resolve(this.investments.get(itemId) ?? []);
+  }
+
+  listInvestmentTransactions(
+    investmentId: string,
+  ): Promise<readonly IProviderInvestmentTransaction[]> {
+    return Promise.resolve(this.investmentTransactions.get(investmentId) ?? []);
   }
 
   deleteItem(itemId: string): Promise<void> {

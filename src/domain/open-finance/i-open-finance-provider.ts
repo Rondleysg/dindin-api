@@ -135,6 +135,35 @@ export interface IProviderInvestment {
   readonly currencyCode: string;
   readonly dueDate: string | null;
   readonly issuer: string | null;
+  /** A taxa contratada: `120` com `rateType` `CDI` é 120% do CDI. */
+  readonly rate: number | null;
+  /** O indexador: `CDI`, `SELIC`, `IPCA`, `PREFIXADO`… */
+  readonly rateType: string | null;
+  /** Taxa prefixada ao ano, quando há. */
+  readonly fixedAnnualRate: number | null;
+  /** O valor aplicado, em reais (o banco às vezes manda 0 quando não sabe). */
+  readonly amountOriginal: number | null;
+  /** O rendimento até hoje, em reais, quando o banco informa. */
+  readonly amountProfit: number | null;
+  /** Rentabilidade do último mês e dos últimos 12 meses, em %, quando há. */
+  readonly lastMonthRate: number | null;
+  readonly lastTwelveMonthsRate: number | null;
+  readonly purchaseDate: string | null;
+}
+
+/** Uma aplicação (`BUY`) ou resgate (`SELL`) de um investimento. */
+export interface IProviderInvestmentTransaction {
+  readonly id: string;
+  /** `BUY`, `SELL`, `TAX`, `TRANSFER`… */
+  readonly type: string;
+  /** Data civil. */
+  readonly date: string;
+  /** O valor bruto, em reais. */
+  readonly amount: number;
+  /** O que caiu na conta depois do imposto, em reais, quando o banco informa. */
+  readonly netAmount: number | null;
+  /** Imposto de renda, IOF e taxas descontados, em reais. */
+  readonly charges: number;
 }
 
 export type ITransactionQuery =
@@ -152,6 +181,10 @@ export interface IOpenFinanceProvider {
   listBills(accountId: string): Promise<readonly IProviderBill[]>;
   /** `GET /investments?itemId=`: os investimentos do item. */
   listInvestments(itemId: string): Promise<readonly IProviderInvestment[]>;
+  /** `GET /investments/{id}/transactions`: as aplicações e resgates. */
+  listInvestmentTransactions(
+    investmentId: string,
+  ): Promise<readonly IProviderInvestmentTransaction[]>;
   /**
    * Apaga o item no provedor: a Pluggy descarta os dados dele e revoga o
    * consentimento do Open Finance quando cabe. Um item que já não existe

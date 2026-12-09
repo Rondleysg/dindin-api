@@ -14,7 +14,7 @@ import { mapProviderTransaction } from '@domain/movement/services/map-provider-t
 import { type ReclassifyService } from '@domain/classification/services/reclassify-service';
 import { mapProviderBill } from '@domain/card/entity/bill';
 import { type IBillRepository } from '@domain/card/repository/i-bill-repository';
-import { mapProviderInvestment } from '@domain/investment/entity/investment';
+import { countsInWealth, mapProviderInvestment } from '@domain/investment/entity/investment';
 import { type IInvestmentRepository } from '@domain/investment/repository/i-investment-repository';
 import { mapProviderAccount } from './map-provider-account';
 import { planItemRead } from './plan-item-read';
@@ -145,7 +145,7 @@ export class SyncConnectionService {
       totals.deleted += result.deleted;
     }
 
-    const investmentsRead = plan.investments ? await this.syncInvestments(connection) : true;
+    const investmentsRead = plan.investments ? await this.syncInvestments(connection, now) : true;
     const notice = investmentsRead
       ? plan.notice
       : [plan.notice, INVESTMENTS_NOT_READ].filter(Boolean).join(' ');
@@ -160,21 +160,37 @@ export class SyncConnectionService {
   }
 
   /**
-   * Os investimentos são o saldo de agora, sem histórico. A Pluggy fora do ar
-   * aqui não derruba o sync: fica o que já estava gravado, o extrato segue em
-   * dia, e o aviso da conexão conta o que faltou.
+   * Os investimentos são o saldo de agora, com as aplicações e resgates de
+   * cada um. O histórico do saldo é o Dindin quem monta, com uma foto por dia
+   * (o resgatado entra com zero, para a evolução não carregar o saldo antigo).
+   * A Pluggy fora do ar aqui não derruba o sync: fica o que já estava gravado,
+   * o extrato segue em dia, e o aviso da conexão conta o que faltou.
    */
-  private async syncInvestments(connection: IConnection): Promise<boolean> {
-    let investments;
+  private async syncInvestments(connection: IConnection, now: Date): Promise<boolean> {
+    const { provider, investmentRepository } = this.deps;
+    let facts;
     try {
-      investments = await this.deps.provider.listInvestments(connection.itemId);
+      const investments = await provider.listInvestments(connection.itemId);
+      facts = [];
+      for (const investment of investments) {
+        const transactions = await provider.listInvestmentTransactions(investment.id);
+        facts.push(mapProviderInvestment(investment, transactions));
+      }
     } catch (error) {
       if (error instanceof AppError) return false;
       throw error;
     }
-    await this.deps.investmentRepository.replaceForConnection(
+    await investmentRepository.replaceForConnection(connection.id, facts);
+    const today = toCivilDate(now);
+    await investmentRepository.recordSnapshots(
       connection.id,
-      investments.map(mapProviderInvestment),
+      facts
+        .filter((investment) => investment.currencyCode === 'BRL')
+        .map((investment) => ({
+          providerInvestmentId: investment.providerInvestmentId,
+          date: today,
+          balanceCents: countsInWealth(investment) ? investment.balanceCents : 0,
+        })),
     );
     return true;
   }

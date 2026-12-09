@@ -4,6 +4,7 @@ import {
   type IProviderAccount,
   type IProviderBill,
   type IProviderInvestment,
+  type IProviderInvestmentTransaction,
   type IProviderItem,
   type IProviderTransaction,
   type ITransactionQuery,
@@ -17,7 +18,9 @@ import {
   accountsPageSchema,
   billsPageSchema,
   investmentsPageSchema,
+  investmentTransactionsPageSchema,
   toProviderInvestment,
+  toProviderInvestmentTransaction,
   parseItem,
   toProviderAccount,
   toProviderBill,
@@ -123,6 +126,26 @@ export class PluggyProvider implements IOpenFinanceProvider {
       });
       const parsed = this.parse('investments', () => investmentsPageSchema.parse(response));
       all.push(...parsed.results.map(toProviderInvestment));
+      if (!parsed.totalPages || page >= parsed.totalPages) return all;
+    }
+  }
+
+  async listInvestmentTransactions(
+    investmentId: string,
+  ): Promise<readonly IProviderInvestmentTransaction[]> {
+    const all: IProviderInvestmentTransaction[] = [];
+    for (let page = 1; ; page += 1) {
+      const params = new URLSearchParams({ page: String(page) });
+      const response = await this.request(
+        `/investments/${encodeURIComponent(investmentId)}/transactions?${params.toString()}`,
+        // O investimento sumiu entre a lista e esta leitura: não tem o que ler.
+        { notFound: () => null },
+      );
+      if (response === null) return all;
+      const parsed = this.parse('investment transactions', () =>
+        investmentTransactionsPageSchema.parse(response),
+      );
+      all.push(...parsed.results.map(toProviderInvestmentTransaction));
       if (!parsed.totalPages || page >= parsed.totalPages) return all;
     }
   }

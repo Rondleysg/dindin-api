@@ -23,7 +23,9 @@ interface ITokenBody {
 
 const ready = { isDatabaseReady: () => true };
 const READ_TOOLS = [
+  'get_avoidable_costs',
   'get_bill',
+  'get_investments',
   'get_loan',
   'get_loans_portfolio',
   'get_month_summary',
@@ -222,7 +224,13 @@ describe('chaves de acesso e MCP', () => {
       expect(list.total).toBeGreaterThan(0);
 
       const accounts = await client.callTool({ name: 'list_accounts', arguments: {} });
-      for (const result of [summary, movements, accounts]) {
+      const costs = await client.callTool({ name: 'get_avoidable_costs', arguments: {} });
+      expect(costs.structuredContent).toMatchObject({
+        avoidableCosts: { items: [], monthCents: 0, axis: 'MOVEMENT_DATE' },
+      });
+      const investments = await client.callTool({ name: 'get_investments', arguments: {} });
+      expect(investments.structuredContent).toMatchObject({ totalCents: 0, active: [] });
+      for (const result of [summary, movements, accounts, costs, investments]) {
         expect(JSON.stringify(result)).not.toMatch(SENSITIVE_KEYS);
         expect(JSON.stringify(result)).not.toMatch(/[\w.+-]+@[\w-]+\.[\w.]+/);
       }
