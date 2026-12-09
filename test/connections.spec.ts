@@ -9,6 +9,7 @@ import {
   SYNC_IN_PROGRESS_MESSAGE,
 } from '@domain/connection/services/sync-connection-service';
 import { addDays, toCivilDate } from '@shared/time/civil-date';
+import { TRANSACTION_FACTS_VERSION } from '@domain/connection/entity/account';
 import { type FakeOpenFinanceProvider } from '@infrastructure/open-finance/fake-open-finance-provider';
 import { ConnectionModel } from '@infrastructure/database/models/m-connection';
 import { MovementModel } from '@infrastructure/database/models/m-movement';
@@ -232,7 +233,9 @@ describe('conexões e sync', () => {
       expect(checking).toEqual([{ accountId: SANDBOX.checkingId, query: {} }]);
       const stored = await MovementModel.findOne({ providerTransactionId: old.id }).lean();
       expect(stored?.providerCategoryId).toBe('10000000');
-      expect(await AccountModel.countDocuments({ factsVersion: 2 })).toBe(2);
+      expect(await AccountModel.countDocuments({ factsVersion: TRANSACTION_FACTS_VERSION })).toBe(
+        2,
+      );
 
       // Da próxima vez, volta ao incremental.
       provider.calls.length = 0;
