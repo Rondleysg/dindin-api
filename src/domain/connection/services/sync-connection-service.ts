@@ -5,7 +5,7 @@ import {
   type IProviderTransaction,
 } from '@domain/open-finance/i-open-finance-provider';
 import { type IConnection } from '@domain/connection/entity/connection';
-import { type IAccount } from '@domain/connection/entity/account';
+import { type IAccount, TRANSACTION_FACTS_VERSION } from '@domain/connection/entity/account';
 import { type IConnectionRepository } from '@domain/connection/repository/i-connection-repository';
 import { type IAccountRepository } from '@domain/connection/repository/i-account-repository';
 import { type IMovementRepository } from '@domain/movement/repository/i-movement-repository';
@@ -157,14 +157,17 @@ export class SyncConnectionService {
   ): Promise<Omit<ISyncSummary, 'accounts' | 'notice'>> {
     const { provider, accountRepository, movementRepository } = this.deps;
     const isFirstSync = account.transactionsCursor === null;
+    // Fatos antigos (sem o que passou a ser gravado): relê o histórico todo,
+    // mas a deleção continua só na janela de conferência.
+    const fullRead = isFirstSync || account.factsVersion < TRANSACTION_FACTS_VERSION;
     const reconcileFrom = addDays(toCivilDate(now), -RECONCILE_DAYS);
 
-    const fresh = isFirstSync
+    const fresh = fullRead
       ? await provider.listTransactions(account.providerAccountId, {})
       : await provider.listTransactions(account.providerAccountId, {
           createdAtFrom: new Date(account.transactionsCursor.getTime() - CURSOR_MARGIN_MS),
         });
-    const recent = isFirstSync
+    const recent = fullRead
       ? fresh
       : await provider.listTransactions(account.providerAccountId, { dateFrom: reconcileFrom });
 
@@ -202,6 +205,9 @@ export class SyncConnectionService {
       account.transactionsCursor,
     );
     if (newest) await accountRepository.setTransactionsCursor(account.id, newest);
+    if (account.factsVersion < TRANSACTION_FACTS_VERSION) {
+      await accountRepository.setFactsVersion(account.id, TRANSACTION_FACTS_VERSION);
+    }
 
     return { ...result, deleted };
   }

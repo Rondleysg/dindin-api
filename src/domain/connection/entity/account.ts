@@ -46,7 +46,16 @@ export interface IAccount extends IAccountFacts {
   readonly origin: IAccountOrigin;
   /** Maior `createdAt` da Pluggy já lido: o próximo sync pede só dali em diante. */
   readonly transactionsCursor: Date | null;
+  /**
+   * Com que versão dos fatos os lançamentos foram lidos. Abaixo de
+   * {@link TRANSACTION_FACTS_VERSION}, o próximo sync relê o histórico todo
+   * para preencher o que passou a ser gravado.
+   */
+  readonly factsVersion: number;
 }
+
+/** Sobe quando um fato novo do lançamento passa a ser gravado (2: a categoria do provedor). */
+export const TRANSACTION_FACTS_VERSION = 2;
 
 export interface IAccountView {
   readonly id: string;

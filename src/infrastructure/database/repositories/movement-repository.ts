@@ -52,7 +52,9 @@ interface IShareRecord {
   amountCents: number;
 }
 
-interface IMovementRecord extends Omit<IMovementFacts, 'installment'> {
+interface IMovementRecord extends Omit<IMovementFacts, 'installment' | 'providerCategoryId'> {
+  /** Ausente nos lançamentos gravados antes de a categoria do provedor existir. */
+  providerCategoryId?: string | null;
   _id: IId;
   accountId: IId;
   connectionId: IId | null;
@@ -121,6 +123,7 @@ function toMovement(record: IMovementRecord): IMovement {
     status: record.status,
     method: record.method,
     operationType: record.operationType ?? null,
+    providerCategoryId: record.providerCategoryId ?? null,
     counterpartyName: record.counterpartyName ?? null,
     installment: record.installment
       ? { number: record.installment.number, total: record.installment.total }
@@ -170,6 +173,7 @@ function factsDiffer(stored: IMovement, incoming: IMovementFacts): boolean {
     stored.description !== incoming.description ||
     stored.method !== incoming.method ||
     stored.operationType !== incoming.operationType ||
+    stored.providerCategoryId !== incoming.providerCategoryId ||
     stored.counterpartyName !== incoming.counterpartyName ||
     stored.billId !== incoming.billId ||
     stored.purchaseDate !== incoming.purchaseDate ||
@@ -439,6 +443,7 @@ export class MovementRepository implements IMovementRepository {
       status: 'POSTED',
       method: 'OTHER',
       operationType: null,
+      providerCategoryId: null,
       counterpartyName: null,
       installment: null,
       purchaseDate: null,

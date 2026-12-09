@@ -119,6 +119,7 @@ export function createOpenFinanceModule(deps: {
     recurrenceRepository,
     loanRepository,
     personRepository,
+    categoryRepository,
   });
   const loanService = new LoanService({
     loanRepository,

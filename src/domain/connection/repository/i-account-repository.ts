@@ -17,6 +17,7 @@ export interface IAccountRepository {
   listAll(): Promise<readonly IAccount[]>;
   findById(id: string): Promise<IAccount | null>;
   setTransactionsCursor(id: string, cursor: Date): Promise<void>;
+  setFactsVersion(id: string, version: number): Promise<void>;
   createManual(account: INewManualAccount): Promise<IAccount>;
   /** Soma ao saldo de uma conta manual, atomicamente. */
   addToBalance(id: string, deltaCents: number): Promise<void>;

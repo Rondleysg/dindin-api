@@ -28,6 +28,7 @@ function transaction(overrides: Partial<IProviderTransaction> = {}): IProviderTr
     totalInstallments: null,
     purchaseDate: null,
     billId: null,
+    categoryId: null,
     ...overrides,
   };
 }

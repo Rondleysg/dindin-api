@@ -8,6 +8,15 @@ import { type IMovementMethod } from '@domain/movement/entity/movement';
 import { type IAnnotation, type IClassification } from '../entity/annotation';
 import { type IRule, ruleMatches } from '../entity/rule';
 import { matchableText, normalizeText } from '../entity/text';
+import {
+  type ICategoryResolver,
+  isCardPayment,
+  isInvestmentMove,
+  isInvestmentProceeds,
+  isSalary,
+  isSamePersonTransfer,
+  isThirdPartyTransfer,
+} from '../entity/provider-category';
 
 /** O que o classificador precisa saber de um movimento. */
 export interface IClassifiable {
@@ -19,6 +28,8 @@ export interface IClassifiable {
   readonly amountCents: number;
   readonly method: IMovementMethod;
   readonly operationType: string | null;
+  /** O código de categoria do provedor ({@link ICategoryResolver}). */
+  readonly providerCategoryId: string | null;
   readonly description: string;
   readonly counterpartyName: string | null;
   /** Classificação que eu dei à mão, ou `null`. */
@@ -129,6 +140,19 @@ const BILL_HINT = /\bFATURA\b|CARTAO DE CREDITO|\bPAG(TO|AMENTO)? CARTAO\b/;
  * pagamento como uma operação de crédito comum (`method: CARD`), só com o texto.
  */
 const CARD_PAYMENT_HINT = /\bPAG(TO|AMENTO)? (DE |DA )?FATURA\b|\bPAGAMENTO RECEBIDO\b/;
+/**
+ * A partir de quanto uma transferência para outra pessoa vai para a revisão
+ * (R$ 200): abaixo disso, o Pix do almoço continua só gasto.
+ */
+export const REVIEW_TRANSFER_CENTS = 20_000;
+
+/** Que tipo de categoria cada classificação aceita. */
+const KIND_OF: Partial<Record<IClassification, 'EXPENSE' | 'INCOME'>> = {
+  EXPENSE: 'EXPENSE',
+  REFUND: 'EXPENSE',
+  INCOME: 'INCOME',
+};
+
 const high = (classification: IClassification): IDetection => ({
   classification,
   lowConfidence: false,
@@ -156,12 +180,22 @@ function detectFromFacts(movement: IClassifiable): IDetection | null {
     // Entrada no cartão que não é pagamento: estorno ou crédito do banco.
     return low('REFUND');
   }
+  const category = movement.providerCategoryId;
   if (operationType && OWN_MONEY_OPERATIONS.has(operationType)) return high('OWN_TRANSFER');
-  if (amountCents > 0 && operationType && INCOME_OPERATIONS.has(operationType)) {
+  // O banco diz que o outro lado é a mesma pessoa: dinheiro meu trocando de lugar.
+  if (isSamePersonTransfer(category)) return high('OWN_TRANSFER');
+  if (
+    amountCents > 0 &&
+    ((operationType && INCOME_OPERATIONS.has(operationType)) ||
+      isSalary(category) ||
+      isInvestmentProceeds(category))
+  ) {
     return high('INCOME');
   }
   if (amountCents > 0 && method === 'REFUND') return high('REFUND');
-  if (INVESTMENT_HINT.test(normalizeText(movement.description))) return low('OWN_TRANSFER');
+  if (isInvestmentMove(category) || INVESTMENT_HINT.test(normalizeText(movement.description))) {
+    return low('OWN_TRANSFER');
+  }
   return null;
 }
 
@@ -248,8 +282,9 @@ function scaleShares(shares: readonly IShare[] | null, amountCents: number): ISh
  * 6. a detecção por pista fraca (descrição);
  * 7. o padrão: saída é gasto, entrada espera classificação.
  *
- * A categoria vem da correção manual, da recorrência ou da regra mais nova
- * com categoria. A pessoa só existe num recebimento (`PERSON_REPAYMENT`): a
+ * A categoria vem da correção manual, da recorrência, da regra mais nova
+ * com categoria ou, por último, da sugestão do banco ({@link ICategoryResolver}),
+ * se o tipo dela combina com a classificação. A pessoa só existe num recebimento (`PERSON_REPAYMENT`): a
  * que eu disse, ou a da regra mais nova que aponta uma pessoa. A recorrência
  * só fica ligada se o movimento acabou com a classificação dela; numa
  * assinatura, o rateio padrão vai para a anotação, já no valor do movimento.
@@ -261,6 +296,7 @@ export function classifyMovements(
   rulesInput: readonly IRule[],
   recurrences: readonly IRecurrence[] = [],
   loans: readonly ILoanCandidate[] = [],
+  categoryOf: ICategoryResolver = () => null,
 ): Map<string, IAnnotation> {
   const rules = [...rulesInput].sort(
     (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id),
@@ -312,29 +348,51 @@ export function classifyMovements(
   // Débito que diz "fatura" mas não achou o cartão: pode ser um cartão que
   // não está no Dindin, e aí é gasto de verdade. Vai para a revisão.
   for (const debit of bankDebits) {
-    if (!pairs.has(debit.id) && BILL_HINT.test(normalizeText(debit.description))) {
+    if (
+      !pairs.has(debit.id) &&
+      (isCardPayment(debit.providerCategoryId) || BILL_HINT.test(normalizeText(debit.description)))
+    ) {
       pairs.set(debit.id, low('CARD_BILL_PAYMENT'));
     }
   }
 
   // Transferência minha: saída de uma conta, entrada de mesmo valor em outra.
-  const outs = bankDebits.filter((m) => !pairs.has(m.id));
-  const ins = movements.filter((m) => m.accountType === 'BANK' && m.amountCents > 0 && free(m));
+  // O lado que o banco já disse ser da mesma pessoa também entra no par: sem
+  // isso, o outro lado ficaria solto e viraria gasto.
+  const samePerson = (m: IClassifiable): boolean => {
+    const fact = facts.get(m.id);
+    return (
+      m.accountType === 'BANK' &&
+      !m.manualClassification &&
+      fact?.classification === 'OWN_TRANSFER' &&
+      !fact.lowConfidence
+    );
+  };
+  const outs = [
+    ...bankDebits.filter((m) => !pairs.has(m.id)),
+    ...movements.filter((m) => m.amountCents < 0 && samePerson(m)),
+  ];
+  const ins = movements.filter(
+    (m) => m.accountType === 'BANK' && m.amountCents > 0 && (free(m) || samePerson(m)),
+  );
   for (const { source, target, days } of pair(
     outs,
     ins,
     (out, inflow) => out.accountId !== inflow.accountId,
   )) {
-    pairs.set(source.id, {
-      classification: 'OWN_TRANSFER',
-      lowConfidence: days !== 0,
-      linkedMovementId: target.id,
-    });
-    pairs.set(target.id, {
-      classification: 'OWN_TRANSFER',
-      lowConfidence: days !== 0,
-      linkedMovementId: source.id,
-    });
+    const confirmed = samePerson(source) || samePerson(target);
+    for (const [side, other] of [
+      [source, target],
+      [target, source],
+    ] as const) {
+      const detection: IDetection = {
+        classification: 'OWN_TRANSFER',
+        lowConfidence: days !== 0 && !confirmed,
+        linkedMovementId: other.id,
+      };
+      if (samePerson(side)) facts.set(side.id, detection);
+      else pairs.set(side.id, detection);
+    }
   }
 
   const result = new Map<string, IAnnotation>();
@@ -390,7 +448,13 @@ export function classifyMovements(
       classification = {
         classification: movement.amountCents < 0 ? 'EXPENSE' : 'UNCLASSIFIED',
         classificationSource: 'DEFAULT',
-        lowConfidence: false,
+        // Transferência grande para alguém pode ser gasto, empréstimo ou
+        // dinheiro para outra conta minha: conta como gasto, mas vai para a
+        // revisão, para não inflar "meu gasto" sem ninguém ver.
+        lowConfidence:
+          movement.accountType === 'BANK' &&
+          movement.amountCents <= -REVIEW_TRANSFER_CENTS &&
+          isThirdPartyTransfer(movement.providerCategoryId),
         linkedMovementId: null,
       };
     }
@@ -447,6 +511,14 @@ export function classifyMovements(
     } else if (recurrenceCategory) {
       categoryId = recurrenceCategory;
       categorySource = 'RECURRENCE';
+    } else if (!categoryRule) {
+      // A sugestão do banco, só se combina com o que o movimento virou.
+      const suggested = categoryOf(movement.providerCategoryId);
+      const wanted = KIND_OF[classification.classification];
+      if (suggested && suggested.kind === wanted) {
+        categoryId = suggested.id;
+        categorySource = 'DETECTION';
+      }
     }
 
     const usedRule = classificationRule ?? categoryRule ?? personRule;

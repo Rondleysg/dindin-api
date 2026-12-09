@@ -1,6 +1,12 @@
 import { type IRecurrence } from '@domain/recurrence/entity/recurrence';
 import { type IRule } from '../entity/rule';
-import { classifyMovements, type IClassifiable, type ILoanCandidate } from './classify-movements';
+import { categoryResolver, type ICategoryResolver } from '../entity/provider-category';
+import {
+  classifyMovements,
+  type IClassifiable,
+  type ILoanCandidate,
+  REVIEW_TRANSFER_CENTS,
+} from './classify-movements';
 
 let sequence = 0;
 function movement(overrides: Partial<IClassifiable> = {}): IClassifiable {
@@ -13,6 +19,7 @@ function movement(overrides: Partial<IClassifiable> = {}): IClassifiable {
     amountCents: -5000,
     method: 'PIX',
     operationType: 'PIX',
+    providerCategoryId: null,
     description: 'PIX ENVIADO',
     counterpartyName: null,
     manualClassification: null,
@@ -73,8 +80,9 @@ function classify(
   rules: IRule[] = [],
   recurrences: IRecurrence[] = [],
   loans: ILoanCandidate[] = [],
+  categoryOf: ICategoryResolver = () => null,
 ) {
-  const result = classifyMovements(movements, rules, recurrences, loans);
+  const result = classifyMovements(movements, rules, recurrences, loans, categoryOf);
   return (m: IClassifiable) => {
     const annotation = result.get(m.id);
     if (!annotation) throw new Error(`sem anotação para ${m.id}`);
@@ -670,6 +678,129 @@ describe('classifyMovements', () => {
     it('no cartão, entrada nunca é parcela', () => {
       const card = pix(13_000, { accountType: 'CREDIT', method: 'OTHER' });
       expect(classify([card], [], [], [loan()])(card).classification).not.toBe('LOAN_REPAYMENT');
+    });
+  });
+  describe('categoria do banco', () => {
+    const categories = categoryResolver([
+      { id: 'c-food', name: 'Alimentação', kind: 'EXPENSE', archivedAt: null },
+      { id: 'c-salary', name: 'Salário', kind: 'INCOME', archivedAt: null },
+    ]);
+
+    it('transferência para a mesma pessoa é transferência minha, sem revisão', () => {
+      const out = movement({ amountCents: -50_000, providerCategoryId: '04000000' });
+      const inflow = movement({ amountCents: 30_000, providerCategoryId: '04010000' });
+
+      const of = classify([out, inflow]);
+
+      for (const m of [out, inflow]) {
+        expect(of(m)).toMatchObject({
+          classification: 'OWN_TRANSFER',
+          classificationSource: 'DETECTION',
+          lowConfidence: false,
+        });
+      }
+    });
+
+    it('o outro lado de uma transferência para a mesma pessoa vira par, e não gasto', () => {
+      const out = movement({ amountCents: -50_000, providerCategoryId: '05070000' });
+      const inflow = movement({
+        accountId: 'savings',
+        amountCents: 50_000,
+        date: '2026-11-11',
+        providerCategoryId: '04000000',
+      });
+
+      const of = classify([out, inflow]);
+
+      expect(of(out)).toMatchObject({
+        classification: 'OWN_TRANSFER',
+        lowConfidence: false,
+        linkedMovementId: inflow.id,
+      });
+      expect(of(inflow)).toMatchObject({
+        classification: 'OWN_TRANSFER',
+        lowConfidence: false,
+        linkedMovementId: out.id,
+      });
+    });
+
+    it('salário e rendimento entram como receita', () => {
+      const salary = movement({ amountCents: 500_000, providerCategoryId: '01010000' });
+      const proceeds = movement({ amountCents: 1200, providerCategoryId: '03060000' });
+
+      const of = classify([salary, proceeds], [], [], [], categories);
+
+      expect(of(salary)).toMatchObject({
+        classification: 'INCOME',
+        categoryId: 'c-salary',
+        categorySource: 'DETECTION',
+      });
+      expect(of(proceeds)).toMatchObject({ classification: 'INCOME', categoryId: null });
+    });
+
+    it('aplicação vira transferência minha de baixa confiança', () => {
+      const out = movement({ providerCategoryId: '03000000', description: 'APLIC' });
+      expect(classify([out])(out)).toMatchObject({
+        classification: 'OWN_TRANSFER',
+        lowConfidence: true,
+      });
+    });
+
+    it('o gasto ganha a categoria do banco, se o tipo combina', () => {
+      const lunch = movement({ providerCategoryId: '11010000' });
+      // Um estorno no cartão também é da categoria de gasto.
+      const refund = movement({
+        accountId: 'card',
+        accountType: 'CREDIT',
+        method: 'REFUND',
+        amountCents: 900,
+        providerCategoryId: '11000000',
+      });
+      // Entrada sem classificação não aceita categoria de gasto.
+      const inflow = movement({ amountCents: 900, providerCategoryId: '11000000' });
+
+      const of = classify([lunch, refund, inflow], [], [], [], categories);
+
+      expect(of(lunch)).toMatchObject({ categoryId: 'c-food', categorySource: 'DETECTION' });
+      expect(of(refund)).toMatchObject({ classification: 'REFUND', categoryId: 'c-food' });
+      expect(of(inflow)).toMatchObject({ categoryId: null, categorySource: null });
+    });
+
+    it('a regra e a correção manual vencem a categoria do banco', () => {
+      const ruled = movement({ description: 'PADARIA', providerCategoryId: '11000000' });
+      const manual = movement({
+        providerCategoryId: '11000000',
+        manualCategory: { categoryId: null },
+      });
+
+      const of = classify([ruled, manual], [rule({ categoryId: 'c-bakery' })], [], [], categories);
+
+      expect(of(ruled)).toMatchObject({ categoryId: 'c-bakery', categorySource: 'RULE' });
+      expect(of(manual)).toMatchObject({ categoryId: null, categorySource: 'MANUAL' });
+    });
+
+    it('transferência grande para alguém conta como gasto, mas vai para a revisão', () => {
+      const big = movement({ amountCents: -REVIEW_TRANSFER_CENTS, providerCategoryId: '05070000' });
+      const small = movement({ amountCents: -1500, providerCategoryId: '05070000' });
+      const shop = movement({ amountCents: -90_000, providerCategoryId: '08000000' });
+
+      const of = classify([big, small, shop]);
+
+      expect(of(big)).toMatchObject({ classification: 'EXPENSE', lowConfidence: true });
+      expect(of(small)).toMatchObject({ classification: 'EXPENSE', lowConfidence: false });
+      expect(of(shop)).toMatchObject({ classification: 'EXPENSE', lowConfidence: false });
+    });
+
+    it('pagamento de cartão sem o cartão no Dindin vai para a revisão', () => {
+      const debit = movement({
+        amountCents: -70_000,
+        description: 'PAGAMENTO',
+        providerCategoryId: '05100000',
+      });
+      expect(classify([debit])(debit)).toMatchObject({
+        classification: 'CARD_BILL_PAYMENT',
+        lowConfidence: true,
+      });
     });
   });
 });

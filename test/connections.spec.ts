@@ -12,6 +12,7 @@ import { addDays, toCivilDate } from '@shared/time/civil-date';
 import { type FakeOpenFinanceProvider } from '@infrastructure/open-finance/fake-open-finance-provider';
 import { ConnectionModel } from '@infrastructure/database/models/m-connection';
 import { MovementModel } from '@infrastructure/database/models/m-movement';
+import { AccountModel } from '@infrastructure/database/models/m-account';
 import { clearDatabase, startInMemoryMongo, stopInMemoryMongo } from './helpers/in-memory-mongo';
 import { createOwner } from './helpers/owner';
 import { bearer } from './helpers/session';
@@ -205,6 +206,37 @@ describe('conexões e sync', () => {
           query: { dateFrom: addDays(toCivilDate(new Date()), -RECONCILE_DAYS) },
         },
       ]);
+    });
+
+    it('conta lida com fatos antigos relê o histórico todo uma vez, sem apagar fora da janela', async () => {
+      const longAgo = new Date(Date.now() - 300 * DAY_MS);
+      const old = providerTransaction({
+        date: longAgo,
+        createdAt: longAgo,
+        description: 'MERCADO ANTIGO',
+      });
+      provider.upsertTransaction(old);
+      const id = await connected();
+      // A Pluggy passou a mandar a categoria; a conta foi lida antes disso.
+      provider.upsertTransaction({ ...old, categoryId: '10000000' });
+      await AccountModel.updateMany({}, { $set: { factsVersion: 1 } });
+      provider.calls.length = 0;
+
+      const response = await sync(id);
+
+      expect(response.body.summary).toMatchObject({ updated: 1, deleted: 0 });
+      const checking = provider.calls.filter((call) => call.accountId === SANDBOX.checkingId);
+      expect(checking).toEqual([{ accountId: SANDBOX.checkingId, query: {} }]);
+      const stored = await MovementModel.findOne({ providerTransactionId: old.id }).lean();
+      expect(stored?.providerCategoryId).toBe('10000000');
+      expect(await AccountModel.countDocuments({ factsVersion: 2 })).toBe(2);
+
+      // Da próxima vez, volta ao incremental.
+      provider.calls.length = 0;
+      await sync(id);
+      expect(provider.calls.find((call) => call.accountId === SANDBOX.checkingId)?.query).toEqual({
+        createdAtFrom: expect.any(Date),
+      });
     });
 
     it('um lançamento tardio, com data antiga, entra', async () => {

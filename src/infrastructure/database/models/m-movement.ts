@@ -69,6 +69,7 @@ const movementSchema = new Schema(
     status: { type: String, enum: MOVEMENT_STATUSES, required: true },
     method: { type: String, enum: MOVEMENT_METHODS, required: true },
     operationType: { type: String, default: null },
+    providerCategoryId: { type: String, default: null },
     counterpartyName: { type: String, default: null },
     installment: { type: installmentSchema, default: null },
     purchaseDate: { type: String, default: null },

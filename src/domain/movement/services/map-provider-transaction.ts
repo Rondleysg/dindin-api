@@ -85,6 +85,7 @@ export function mapProviderTransaction(
     status: transaction.status,
     method: methodOf(transaction, context),
     operationType: transaction.operationType,
+    providerCategoryId: transaction.categoryId,
     // Quem recebeu, numa saída; quem pagou, numa entrada. O outro lado sou eu.
     counterpartyName: nameOrNull(
       amountCents < 0 ? transaction.receiverName : transaction.payerName,

@@ -87,6 +87,8 @@ export interface IProviderTransaction {
   readonly totalInstallments: number | null;
   readonly purchaseDate: Date | null;
   readonly billId: string | null;
+  /** A categoria que a Pluggy deu, no código dela (`11020000` = delivery). */
+  readonly categoryId: string | null;
 }
 
 export interface IProviderBillCharge {
