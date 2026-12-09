@@ -66,6 +66,7 @@ function input(
     today,
     startDate: null,
     cardIds: new Set(['acc-card']),
+    cashAccountIds: new Set(['acc-bank', 'acc-savings']),
     movements,
     othersByMovement: new Map(),
     loansExpectedCents: 0,
@@ -318,5 +319,58 @@ describe('buildMonthSummary', () => {
     expect(
       buildMonthSummary(input('2026-12-20', [], {}, { startDate: '2027-01-01' })).beforeStart,
     ).toBe(true);
+  });
+  it('o saldo nas contas é o que entrou menos o que saiu, classificado ou não', () => {
+    const summary = buildMonthSummary(
+      input(
+        '2026-12-20',
+        [
+          // Entrada sem classificação conta: o saldo não depende de classificar.
+          movement({ id: 'pix', amountCents: 300_000, classification: 'UNCLASSIFIED' }),
+          movement({ id: 'salario', amountCents: 200_000, classification: 'INCOME' }),
+          movement({ id: 'mercado', amountCents: -20_000 }),
+          movement({ id: 'fatura', amountCents: -80_000, classification: 'CARD_BILL_PAYMENT' }),
+          // Entre contas suas: some de uma e aparece na outra.
+          movement({ id: 'ida', amountCents: -50_000, classification: 'OWN_TRANSFER' }),
+          movement({
+            id: 'volta',
+            accountId: 'acc-savings',
+            amountCents: 50_000,
+            classification: 'OWN_TRANSFER',
+          }),
+          // Para a caixinha, fora do Dindin: aparece à parte.
+          movement({ id: 'caixinha', amountCents: -30_000, classification: 'OWN_TRANSFER' }),
+          // A compra no cartão só sai da conta quando a fatura é paga.
+          movement({ id: 'cartao', accountId: 'acc-card', amountCents: -9000 }),
+          // Outro mês não entra.
+          movement({ id: 'novembro', date: '2026-11-30', amountCents: 70_000 }),
+        ],
+        {},
+      ),
+    );
+
+    expect(summary.cash).toEqual({
+      inCents: 500_000,
+      outCents: 100_000,
+      balanceCents: 400_000,
+      ownTransfersCents: -30_000,
+      axis: 'CASH_DATE',
+    });
+  });
+
+  it('o saldo nas contas respeita a data de início', () => {
+    const summary = buildMonthSummary(
+      input(
+        '2026-12-20',
+        [
+          movement({ id: 'antes', date: '2026-12-02', amountCents: 10_000 }),
+          movement({ id: 'depois', date: '2026-12-16', amountCents: -4000 }),
+        ],
+        {},
+        { startDate: '2026-12-15' },
+      ),
+    );
+
+    expect(summary.cash.balanceCents).toBe(-4000);
   });
 });
