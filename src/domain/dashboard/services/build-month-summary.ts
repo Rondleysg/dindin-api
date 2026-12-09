@@ -38,6 +38,8 @@ export interface IMonthSummaryInput {
   /** A data de início: antes dela, nada conta. */
   readonly startDate: string | null;
   readonly cardIds: ReadonlySet<string>;
+  /** As contas em reais onde o dinheiro está (banco e manuais): o cartão fica de fora. */
+  readonly cashAccountIds: ReadonlySet<string>;
   /** Todos os movimentos não apagados (o recorte do mês é feito aqui). */
   readonly movements: readonly ISummaryMovement[];
   /** A parte dos outros em cada movimento rateado, com sinal (estorno negativo). */
@@ -124,6 +126,20 @@ export interface IMonthSummary {
    * Quando tudo o que era esperado acontece, os dois se encontram.
    */
   readonly leftover: { readonly realizedCents: number; readonly projectedCents: number };
+  /**
+   * O saldo do mês nas contas: tudo o que entrou menos tudo o que saiu, sem
+   * depender de classificação. O dinheiro que só trocou de lugar entre contas
+   * suas não conta; o que foi para uma caixinha ou conta fora do Dindin
+   * aparece à parte, em `ownTransfersCents` (negativo quando saiu).
+   * A compra no cartão só sai quando a fatura é paga.
+   */
+  readonly cash: {
+    readonly inCents: number;
+    readonly outCents: number;
+    readonly balanceCents: number;
+    readonly ownTransfersCents: number;
+    readonly axis: 'CASH_DATE';
+  };
   /** Para onde foi o meu gasto: a mesma conta de `myExpense`, por categoria. */
   readonly categories: {
     readonly items: readonly {
@@ -257,6 +273,12 @@ export function buildMonthSummary(input: IMonthSummaryInput): IMonthSummary {
     })
     .sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));
 
+  const cashMovements = movements.filter((m) => input.cashAccountIds.has(m.accountId));
+  const ownTransfers = cashMovements.filter((m) => m.classification === 'OWN_TRANSFER');
+  const flows = cashMovements.filter((m) => m.classification !== 'OWN_TRANSFER');
+  const cashIn = sum(flows.filter((m) => m.amountCents > 0).map((m) => m.amountCents));
+  const cashOut = -sum(flows.filter((m) => m.amountCents < 0).map((m) => m.amountCents));
+
   const monthEnd = `${month}-31`;
   return {
     month,
@@ -298,6 +320,13 @@ export function buildMonthSummary(input: IMonthSummaryInput): IMonthSummary {
       lentCents: loansLent,
     },
     leftover: { realizedCents: realized, projectedCents: projected },
+    cash: {
+      inCents: cashIn,
+      outCents: cashOut,
+      balanceCents: cashIn - cashOut,
+      ownTransfersCents: sum(ownTransfers.map((m) => m.amountCents)),
+      axis: 'CASH_DATE',
+    },
     categories: {
       items: categoryItems,
       totalCents: sum(categoryItems.map((c) => c.cents)),

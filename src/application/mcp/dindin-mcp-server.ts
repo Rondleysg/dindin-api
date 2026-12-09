@@ -74,7 +74,7 @@ export function createDindinMcpServer(deps: IDindinMcpDeps): McpServer {
     {
       title: 'Resumo do mês',
       description:
-        'O resumo de um mês: receita, meu gasto, faturas, pessoas, empréstimos, sobra realizada e projetada, categorias, ritmo de gasto, últimos 6 meses, patrimônio de agora, próximos 7 dias e frases de alerta. Sem `month`, o mês atual.',
+        'O resumo de um mês: receita, meu gasto, faturas, pessoas, empréstimos, sobra realizada e projetada, saldo do mês nas contas (o que entrou menos o que saiu, sem depender de classificação), categorias, ritmo de gasto, últimos 6 meses, patrimônio de agora, próximos 7 dias e frases de alerta. Sem `month`, o mês atual.',
       inputSchema: z.object({ month: month.optional() }),
       annotations: READ_ONLY,
     },
@@ -82,7 +82,7 @@ export function createDindinMcpServer(deps: IDindinMcpDeps): McpServer {
       guarded(async () => {
         const summary = await services.monthSummaryService.execute(target);
         return ok(
-          `Resumo de ${summary.month}: sobra realizada ${formatBrl(summary.leftover.realizedCents)}, projetada ${formatBrl(summary.leftover.projectedCents)}, meu gasto ${formatBrl(summary.myExpense.myCents)}.`,
+          `Resumo de ${summary.month}: sobra realizada ${formatBrl(summary.leftover.realizedCents)}, projetada ${formatBrl(summary.leftover.projectedCents)}, saldo nas contas ${formatBrl(summary.cash.balanceCents)}, meu gasto ${formatBrl(summary.myExpense.myCents)}.`,
           { summary },
         );
       }),

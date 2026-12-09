@@ -157,6 +157,9 @@ export class MonthSummaryService {
         today,
         startDate: shares.startDate,
         cardIds: new Set(accounts.filter((a) => a.type === 'CREDIT').map((a) => a.id)),
+        cashAccountIds: new Set(
+          accounts.filter((a) => a.type === 'BANK' && a.currencyCode === 'BRL').map((a) => a.id),
+        ),
         movements: summaryMovements,
         othersByMovement,
         shareEntries: shares.entries,
