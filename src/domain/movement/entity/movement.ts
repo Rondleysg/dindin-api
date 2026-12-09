@@ -48,6 +48,8 @@ export interface IMovementFacts {
   readonly method: IMovementMethod;
   /** O `operationType` cru do Open Finance, para as detecções da etapa 3. */
   readonly operationType: string | null;
+  /** A categoria que o provedor deu (código da Pluggy), para sugerir a do Dindin. */
+  readonly providerCategoryId: string | null;
   /** Da contraparte, só o nome. Nunca o documento. */
   readonly counterpartyName: string | null;
   readonly installment: IInstallment | null;

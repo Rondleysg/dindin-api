@@ -18,6 +18,7 @@ interface IAccountRecord extends Omit<IAccountFacts, 'credit'> {
   origin?: IAccountOrigin;
   credit: ICreditInfo | null;
   transactionsCursor: Date | null;
+  factsVersion?: number;
 }
 
 function toAccount(record: IAccountRecord): IAccount {
@@ -44,6 +45,7 @@ function toAccount(record: IAccountRecord): IAccount {
         }
       : null,
     transactionsCursor: record.transactionsCursor ?? null,
+    factsVersion: record.factsVersion ?? 1,
   };
 }
 
@@ -82,6 +84,10 @@ export class AccountRepository implements IAccountRepository {
 
   async setTransactionsCursor(id: string, cursor: Date): Promise<void> {
     await AccountModel.updateOne({ _id: id }, { $set: { transactionsCursor: cursor } });
+  }
+
+  async setFactsVersion(id: string, version: number): Promise<void> {
+    await AccountModel.updateOne({ _id: id }, { $set: { factsVersion: version } });
   }
 
   async createManual(account: INewManualAccount): Promise<IAccount> {

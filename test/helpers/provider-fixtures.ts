@@ -42,6 +42,7 @@ export function providerTransaction(
     status: 'POSTED',
     description: 'PADARIA DO TESTE',
     operationType: null,
+    categoryId: null,
     paymentMethod: null,
     payerName: null,
     receiverName: null,

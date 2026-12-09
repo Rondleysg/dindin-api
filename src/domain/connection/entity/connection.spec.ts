@@ -40,6 +40,7 @@ function account(overrides: Partial<IAccount>): IAccount {
     currencyCode: 'BRL',
     credit: null,
     transactionsCursor: null,
+    factsVersion: 2,
     ...overrides,
   };
 }

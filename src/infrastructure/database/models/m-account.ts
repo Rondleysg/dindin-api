@@ -28,6 +28,7 @@ const accountSchema = new Schema(
     currencyCode: { type: String, required: true },
     credit: { type: creditSchema, default: null },
     transactionsCursor: { type: Date, default: null },
+    factsVersion: { type: Number, default: 1 },
   },
   { timestamps: true, versionKey: false },
 );

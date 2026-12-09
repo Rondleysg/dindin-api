@@ -76,6 +76,7 @@ const transactionSchema = z.object({
   description: z.string().nullish(),
   descriptionRaw: z.string().nullish(),
   operationType: z.string().nullish(),
+  categoryId: z.string().nullish(),
   paymentData: z
     .object({ paymentMethod: z.string().nullish(), payer: partySchema, receiver: partySchema })
     .nullish(),
@@ -187,6 +188,7 @@ export function toProviderTransaction(
     totalInstallments: card?.totalInstallments ?? null,
     purchaseDate: card?.purchaseDate ?? null,
     billId: card?.billId ?? null,
+    categoryId: transaction.categoryId?.trim() || null,
   };
 }
 
