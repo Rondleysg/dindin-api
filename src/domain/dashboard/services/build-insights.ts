@@ -13,7 +13,8 @@ export interface IInsight {
     | 'LEFTOVER_NEGATIVE'
     | 'LEFTOVER_POSITIVE'
     | 'LOANS_OVERDUE'
-    | 'INCOME_UNCLASSIFIED';
+    | 'INCOME_UNCLASSIFIED'
+    | 'AVOIDABLE_COSTS';
   readonly tone: IInsightTone;
   readonly text: string;
 }
@@ -32,6 +33,15 @@ export interface IInsightsInput {
   readonly loansOverdueCents: number;
   /** As entradas do mês ainda sem classificação. */
   readonly unclassifiedIncome: { readonly cents: number; readonly count: number };
+  /** Juros, IOF, tarifas e apostas do mês, por tipo. */
+  readonly avoidableCosts?: readonly { readonly name: string; readonly monthCents: number }[];
+}
+
+/** "a", "a e b", "a, b e c". */
+function listOf(names: readonly string[]): string {
+  return names.length <= 1
+    ? (names[0] ?? '')
+    : `${names.slice(0, -1).join(', ')} e ${names.at(-1)}`;
 }
 
 /** O ritmo só vira frase a partir deste dia: antes, um gasto grande sozinho distorce. */
@@ -119,6 +129,16 @@ export function buildInsights(input: IInsightsInput): readonly IInsight[] {
         bills.length === 1
           ? `a fatura ${bills[0]!.cardName} ${whenDue(days)} e falta ${total}`
           : `${bills.length} faturas ${whenDue(days).replace('vence', 'vencem')} e falta ${total} no total`,
+    });
+  }
+
+  const avoidable = (input.avoidableCosts ?? []).filter((cost) => cost.monthCents > 0);
+  if (avoidable.length > 0) {
+    const total = formatBrl(avoidable.reduce((sum, cost) => sum + cost.monthCents, 0));
+    insights.push({
+      code: 'AVOIDABLE_COSTS',
+      tone: 'ATTENTION',
+      text: `este mês já foram ${total} em ${listOf(avoidable.map((cost) => cost.name))}`,
     });
   }
 

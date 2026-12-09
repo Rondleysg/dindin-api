@@ -21,6 +21,7 @@ import { buildUpcoming, UPCOMING_DAYS, type IUpcoming } from './build-upcoming';
 import { buildInsights, type IInsight } from './build-insights';
 import { owedBills } from './owed-bills';
 import { displayName } from './display-name';
+import { buildAvoidableCosts, type IAvoidableCosts } from './build-avoidable-costs';
 import { type IIncomeSuggestion, suggestIncome } from '@domain/recurrence/services/suggest-income';
 
 /** Quantos meses a tendência mostra, contando o mês escolhido. */
@@ -52,6 +53,8 @@ export interface IDashboard extends IMonthSummary {
   readonly wealth: IWealth;
   readonly upcoming: IUpcoming;
   readonly insights: readonly IInsight[];
+  /** O mês escolhido e os 12 meses até ele: juros, IOF, tarifas e apostas. */
+  readonly avoidableCosts: IAvoidableCosts;
   /** Agora: entradas sem classificação que voltam todo mês e parecem receita. */
   readonly incomeSuggestions: readonly IIncomeSuggestion[];
 }
@@ -224,6 +227,15 @@ export class MonthSummaryService {
       );
     const activeLoans = loanViews.filter((l) => l.status === 'ACTIVE');
     const accountType = new Map(accounts.map((a) => [a.id, a.type]));
+    const avoidableCosts = buildAvoidableCosts(
+      movements.map((m, index) => ({
+        date: m.date,
+        amountCents: m.amountCents,
+        providerCategoryId: m.providerCategoryId,
+        classification: summaryMovements[index]!.classification,
+      })),
+      target,
+    );
 
     return {
       ...summary,
@@ -274,7 +286,9 @@ export class MonthSummaryService {
           cents: summary.income.unclassifiedCents,
           count: summary.income.unclassifiedCount,
         },
+        avoidableCosts: avoidableCosts.items,
       }),
+      avoidableCosts,
       incomeSuggestions: suggestIncome(
         movements.map((m, index) => ({
           accountId: m.accountId,
