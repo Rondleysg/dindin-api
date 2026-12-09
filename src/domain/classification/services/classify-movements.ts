@@ -357,23 +357,42 @@ export function classifyMovements(
   }
 
   // Transferência minha: saída de uma conta, entrada de mesmo valor em outra.
-  const outs = bankDebits.filter((m) => !pairs.has(m.id));
-  const ins = movements.filter((m) => m.accountType === 'BANK' && m.amountCents > 0 && free(m));
+  // O lado que o banco já disse ser da mesma pessoa também entra no par: sem
+  // isso, o outro lado ficaria solto e viraria gasto.
+  const samePerson = (m: IClassifiable): boolean => {
+    const fact = facts.get(m.id);
+    return (
+      m.accountType === 'BANK' &&
+      !m.manualClassification &&
+      fact?.classification === 'OWN_TRANSFER' &&
+      !fact.lowConfidence
+    );
+  };
+  const outs = [
+    ...bankDebits.filter((m) => !pairs.has(m.id)),
+    ...movements.filter((m) => m.amountCents < 0 && samePerson(m)),
+  ];
+  const ins = movements.filter(
+    (m) => m.accountType === 'BANK' && m.amountCents > 0 && (free(m) || samePerson(m)),
+  );
   for (const { source, target, days } of pair(
     outs,
     ins,
     (out, inflow) => out.accountId !== inflow.accountId,
   )) {
-    pairs.set(source.id, {
-      classification: 'OWN_TRANSFER',
-      lowConfidence: days !== 0,
-      linkedMovementId: target.id,
-    });
-    pairs.set(target.id, {
-      classification: 'OWN_TRANSFER',
-      lowConfidence: days !== 0,
-      linkedMovementId: source.id,
-    });
+    const confirmed = samePerson(source) || samePerson(target);
+    for (const [side, other] of [
+      [source, target],
+      [target, source],
+    ] as const) {
+      const detection: IDetection = {
+        classification: 'OWN_TRANSFER',
+        lowConfidence: days !== 0 && !confirmed,
+        linkedMovementId: other.id,
+      };
+      if (samePerson(side)) facts.set(side.id, detection);
+      else pairs.set(side.id, detection);
+    }
   }
 
   const result = new Map<string, IAnnotation>();

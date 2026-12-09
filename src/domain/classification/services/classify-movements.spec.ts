@@ -701,6 +701,29 @@ describe('classifyMovements', () => {
       }
     });
 
+    it('o outro lado de uma transferência para a mesma pessoa vira par, e não gasto', () => {
+      const out = movement({ amountCents: -50_000, providerCategoryId: '05070000' });
+      const inflow = movement({
+        accountId: 'savings',
+        amountCents: 50_000,
+        date: '2026-11-11',
+        providerCategoryId: '04000000',
+      });
+
+      const of = classify([out, inflow]);
+
+      expect(of(out)).toMatchObject({
+        classification: 'OWN_TRANSFER',
+        lowConfidence: false,
+        linkedMovementId: inflow.id,
+      });
+      expect(of(inflow)).toMatchObject({
+        classification: 'OWN_TRANSFER',
+        lowConfidence: false,
+        linkedMovementId: out.id,
+      });
+    });
+
     it('salário e rendimento entram como receita', () => {
       const salary = movement({ amountCents: 500_000, providerCategoryId: '01010000' });
       const proceeds = movement({ amountCents: 1200, providerCategoryId: '03060000' });
