@@ -66,6 +66,16 @@ export class FakeOpenFinanceProvider implements IOpenFinanceProvider {
     this.investmentTransactions.set(investmentId, [...transactions]);
   }
 
+  /** Muda uma conta do item, como o banco faz entre dois syncs (saldo, caixinhas). */
+  updateAccount(accountId: string, patch: Partial<IProviderAccount>): void {
+    for (const [itemId, accounts] of this.accounts) {
+      this.accounts.set(
+        itemId,
+        accounts.map((account) => (account.id === accountId ? { ...account, ...patch } : account)),
+      );
+    }
+  }
+
   /** Os investimentos que o banco manda agora, no lugar dos de antes. */
   setInvestments(itemId: string, investments: readonly IProviderInvestment[]): void {
     this.investments.set(itemId, [...investments]);

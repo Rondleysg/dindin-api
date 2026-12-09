@@ -39,6 +39,7 @@ function account(overrides: Partial<IAccount>): IAccount {
     balanceCents: 0,
     currencyCode: 'BRL',
     credit: null,
+    reserves: [],
     transactionsCursor: null,
     factsVersion: 2,
     ...overrides,

@@ -1,4 +1,5 @@
 import { addDays, daysBetween, monthOf } from '@shared/time/civil-date';
+import { type IAccount, reserveSnapshotKey } from '@domain/connection/entity/account';
 import {
   countsInWealth,
   type IInvestment,
@@ -30,6 +31,21 @@ export interface IActiveInvestmentView {
   readonly dueDate: string | null;
   readonly transactions: readonly IInvestmentTransaction[];
 }
+
+/** Uma caixinha de conta: o banco manda o saldo e o rendimento, sem aplicações. */
+export interface IReserveView {
+  readonly id: string;
+  /** O nome que eu dei; `null` quando o banco não manda. */
+  readonly name: string | null;
+  readonly accountName: string;
+  readonly institution: string | null;
+  readonly balanceCents: number;
+  readonly rate: number | null;
+  readonly rateType: string | null;
+}
+
+/** A chave das caixinhas em `byType`. */
+export const RESERVE_TYPE = 'RESERVE';
 
 export interface IClosedInvestmentView {
   readonly id: string;
@@ -66,7 +82,7 @@ export interface IInvestmentMove {
 }
 
 export interface IInvestmentOverview {
-  /** O saldo de agora dos investimentos que contam no patrimônio. */
+  /** O saldo de agora dos investimentos que contam no patrimônio, com as caixinhas. */
   readonly totalCents: number;
   /** A soma do aplicado e do rendimento, só dos que o Dindin sabe. */
   readonly investedCents: number;
@@ -102,6 +118,8 @@ export interface IInvestmentOverview {
     readonly count: number;
   };
   readonly active: readonly IActiveInvestmentView[];
+  /** As caixinhas das contas com saldo, da maior para a menor. */
+  readonly reserves: readonly IReserveView[];
   readonly closed: readonly IClosedInvestmentView[];
   readonly axis: 'NOW';
 }
@@ -110,6 +128,11 @@ export interface IInvestmentOverviewInput {
   readonly investments: readonly IInvestment[];
   readonly snapshots: readonly IInvestmentSnapshot[];
   readonly institutionOf: (connectionId: string) => string | null;
+  /** As contas em reais lidas do banco, com as caixinhas de cada uma. */
+  readonly accounts: readonly Pick<
+    IAccount,
+    'name' | 'connectionId' | 'type' | 'currencyCode' | 'origin' | 'reserves'
+  >[];
   readonly today: string;
 }
 
@@ -235,6 +258,23 @@ export function buildInvestmentOverview(input: IInvestmentOverviewInput): IInves
       (a, b) => (b.closedOn ?? '').localeCompare(a.closedOn ?? '') || a.name.localeCompare(b.name),
     );
 
+  const reserves: IReserveView[] = input.accounts
+    .filter((a) => a.type === 'BANK' && a.origin === 'PROVIDER' && a.currencyCode === 'BRL')
+    .flatMap((account) =>
+      account.reserves
+        .filter((reserve) => reserve.balanceCents > 0)
+        .map((reserve) => ({
+          id: reserve.providerReserveId,
+          name: reserve.name,
+          accountName: account.name,
+          institution: account.connectionId ? input.institutionOf(account.connectionId) : null,
+          balanceCents: reserve.balanceCents,
+          rate: reserve.rate,
+          rateType: reserve.rateType,
+        })),
+    )
+    .sort((a, b) => b.balanceCents - a.balanceCents || a.id.localeCompare(b.id));
+
   const withProfit = active.filter((investment) => investment.profitCents !== null);
   const month = monthOf(today);
   const moves: IInvestmentMove[] = brl
@@ -253,7 +293,12 @@ export function buildInvestmentOverview(input: IInvestmentOverviewInput): IInves
     )
     .sort((a, b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name));
 
-  const known = new Set(brl.map((investment) => investment.providerInvestmentId));
+  const known = new Set([
+    ...brl.map((investment) => investment.providerInvestmentId),
+    ...input.accounts.flatMap((account) =>
+      account.reserves.map((reserve) => reserveSnapshotKey(reserve.providerReserveId)),
+    ),
+  ]);
   const from = addDays(today, -EVOLUTION_DAYS);
   const evolution = evolutionOf(
     input.snapshots.filter((s) => s.date >= from && s.date <= today),
@@ -275,7 +320,7 @@ export function buildInvestmentOverview(input: IInvestmentOverviewInput): IInves
 
   const realizedKnown = closed.filter((investment) => investment.profitCents !== null);
   return {
-    totalCents: sum(active.map((investment) => investment.balanceCents)),
+    totalCents: sum([...active, ...reserves].map((investment) => investment.balanceCents)),
     investedCents: sum(withProfit.map((investment) => investment.investedCents ?? 0)),
     profitCents: sum(withProfit.map((investment) => investment.profitCents ?? 0)),
     profitKnown:
@@ -284,14 +329,15 @@ export function buildInvestmentOverview(input: IInvestmentOverviewInput): IInves
         : withProfit.length === active.length
           ? 'ALL'
           : 'SOME',
-    byType: grouped(
-      active.map((investment) => ({
+    byType: grouped([
+      ...active.map((investment) => ({
         key: investment.subtype ?? investment.type,
         cents: investment.balanceCents,
       })),
-    ),
+      ...reserves.map((reserve) => ({ key: RESERVE_TYPE, cents: reserve.balanceCents })),
+    ]),
     byInstitution: grouped(
-      active.map((investment) => ({
+      [...active, ...reserves].map((investment) => ({
         key: investment.institution ?? 'outros',
         cents: investment.balanceCents,
       })),
@@ -311,6 +357,7 @@ export function buildInvestmentOverview(input: IInvestmentOverviewInput): IInves
       count: realizedKnown.length,
     },
     active,
+    reserves,
     closed,
     axis: 'NOW',
   };

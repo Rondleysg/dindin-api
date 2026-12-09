@@ -2,7 +2,11 @@ import {
   type IInvestment,
   type IInvestmentTransaction,
 } from '@domain/investment/entity/investment';
-import { buildInvestmentOverview } from './build-investment-overview';
+import {
+  buildInvestmentOverview,
+  type IInvestmentOverviewInput,
+  RESERVE_TYPE,
+} from './build-investment-overview';
 
 const TODAY = '2026-12-09';
 
@@ -49,14 +53,30 @@ function move(
   };
 }
 
+type IOverviewAccount = IInvestmentOverviewInput['accounts'][number];
+
+function bankAccount(overrides: Partial<IOverviewAccount> = {}): IOverviewAccount {
+  return {
+    name: 'Conta',
+    connectionId: 'c2',
+    type: 'BANK',
+    currencyCode: 'BRL',
+    origin: 'PROVIDER',
+    reserves: [],
+    ...overrides,
+  };
+}
+
 function build(
   investments: IInvestment[],
   snapshots: { providerInvestmentId: string; date: string; balanceCents: number }[] = [],
+  accounts: IOverviewAccount[] = [],
 ) {
   return buildInvestmentOverview({
     investments,
     snapshots,
     institutionOf: (id) => (id === 'c1' ? 'Banco Um' : 'Banco Dois'),
+    accounts,
     today: TODAY,
   });
 }
@@ -98,6 +118,54 @@ describe('buildInvestmentOverview', () => {
       { name: 'Banco Dois', cents: 50_000 },
     ]);
     expect(overview.active.map((i) => i.id)).toEqual(['i1', 'i2', 'i3']);
+  });
+
+  it('as caixinhas das contas entram no total, por tipo, por banco e na evolução', () => {
+    const reserve = (id: string, balanceCents: number, name: string | null = null) => ({
+      providerReserveId: id,
+      name,
+      balanceCents,
+      rateType: 'CDI',
+      rate: 120,
+    });
+    const overview = build(
+      [investment()],
+      [
+        { providerInvestmentId: 'p1', date: '2026-12-01', balanceCents: 100_000 },
+        { providerInvestmentId: 'reserve:r1', date: '2026-12-01', balanceCents: 0 },
+        { providerInvestmentId: 'p1', date: '2026-12-05', balanceCents: 100_000 },
+        { providerInvestmentId: 'reserve:r1', date: '2026-12-05', balanceCents: 200_000 },
+        { providerInvestmentId: 'reserve:outra-conta', date: '2026-12-05', balanceCents: 999 },
+      ],
+      [
+        bankAccount({
+          name: 'Conta MP',
+          reserves: [reserve('r1', 200_000, 'Viagem'), reserve('r0', 0), reserve('r2', 5)],
+        }),
+        bankAccount({ type: 'CREDIT', reserves: [reserve('cartao', 7)] }),
+        bankAccount({ origin: 'MANUAL', reserves: [reserve('manual', 7)] }),
+      ],
+    );
+
+    expect(overview.reserves).toEqual([
+      {
+        id: 'r1',
+        name: 'Viagem',
+        accountName: 'Conta MP',
+        institution: 'Banco Dois',
+        balanceCents: 200_000,
+        rate: 120,
+        rateType: 'CDI',
+      },
+      expect.objectContaining({ id: 'r2', name: null, balanceCents: 5 }),
+    ]);
+    expect(overview.totalCents).toBe(105_000 + 200_005);
+    expect(overview.byType).toContainEqual({ key: RESERVE_TYPE, cents: 200_005 });
+    expect(overview.byInstitution).toContainEqual({ name: 'Banco Dois', cents: 200_005 });
+    expect(overview.evolution).toEqual([
+      { date: '2026-12-01', cents: 100_000 },
+      { date: '2026-12-05', cents: 300_000 },
+    ]);
   });
 
   it('sem o aplicado do banco, usa as aplicações do histórico se não houve resgate', () => {

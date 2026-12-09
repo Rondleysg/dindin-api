@@ -6,10 +6,31 @@ const account = (overrides: Partial<IWealthAccount>): IWealthAccount => ({
   origin: 'PROVIDER',
   balanceCents: 0,
   currencyCode: 'BRL',
+  reserves: [],
   ...overrides,
 });
 
 describe('buildWealth', () => {
+  it('as caixinhas das contas em reais entram com os investimentos', () => {
+    const wealth = buildWealth({
+      accounts: [
+        account({ id: 'mp', balanceCents: 15, reserves: [{ balanceCents: 200_004 }] }),
+        account({ id: 'usd', currencyCode: 'USD', reserves: [{ balanceCents: 999 }] }),
+      ],
+      movements: [],
+      cardsOwedCents: 0,
+      loansCents: 0,
+      peopleCents: 0,
+      investmentsCents: 1_000,
+    });
+
+    expect(wealth).toMatchObject({
+      accountsCents: 15,
+      investmentsCents: 201_004,
+      netCents: 201_019,
+    });
+  });
+
   it('soma as contas, o que há a receber, e tira o que se deve nos cartões', () => {
     const wealth = buildWealth({
       accounts: [

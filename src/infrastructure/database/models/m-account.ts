@@ -12,6 +12,17 @@ const creditSchema = new Schema(
   { _id: false },
 );
 
+const reserveSchema = new Schema(
+  {
+    providerReserveId: { type: String, required: true },
+    name: { type: String, default: null },
+    balanceCents: { type: Number, required: true },
+    rateType: { type: String, default: null },
+    rate: { type: Number, default: null },
+  },
+  { _id: false },
+);
+
 const accountSchema = new Schema(
   {
     // `null` na conta manual.
@@ -27,6 +38,7 @@ const accountSchema = new Schema(
     balanceCents: { type: Number, required: true },
     currencyCode: { type: String, required: true },
     credit: { type: creditSchema, default: null },
+    reserves: { type: [reserveSchema], default: [] },
     transactionsCursor: { type: Date, default: null },
     factsVersion: { type: Number, default: 1 },
   },

@@ -30,6 +30,7 @@ function account(overrides: Partial<IProviderAccount> = {}): IProviderAccount {
     balance: 1234.56,
     currencyCode: 'BRL',
     creditData: null,
+    reservedBalances: [],
     ...overrides,
   };
 }
@@ -129,6 +130,41 @@ describe('mapProviderAccount', () => {
     );
 
     expect(facts.credit).toMatchObject({ limitCents: null, availableCents: null });
+  });
+
+  it('caixinhas da conta viram centavos, fora do saldo', () => {
+    const facts = mapProviderAccount(
+      account({
+        balance: 0.15,
+        reservedBalances: [
+          { id: 'r-1', name: 'Viagem', amount: 2000.04, indexer: 'CDI', indexerPercent: 120 },
+          { id: 'r-2', name: null, amount: 0, indexer: null, indexerPercent: null },
+        ],
+      }),
+      OPEN_FINANCE,
+    );
+
+    expect(facts.balanceCents).toBe(15);
+    expect(facts.reserves).toEqual([
+      {
+        providerReserveId: 'r-1',
+        name: 'Viagem',
+        balanceCents: 200004,
+        rateType: 'CDI',
+        rate: 120,
+      },
+      { providerReserveId: 'r-2', name: null, balanceCents: 0, rateType: null, rate: null },
+    ]);
+  });
+
+  it('cartão não tem caixinha', () => {
+    const facts = mapProviderAccount(
+      card({
+        reservedBalances: [{ id: 'r', name: null, amount: 1, indexer: null, indexerPercent: null }],
+      }),
+      OPEN_FINANCE,
+    );
+    expect(facts.reserves).toEqual([]);
   });
 
   it('cartão sem creditData não inventa crédito', () => {
