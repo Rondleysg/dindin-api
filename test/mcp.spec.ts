@@ -229,7 +229,12 @@ describe('chaves de acesso e MCP', () => {
         avoidableCosts: { items: [], monthCents: 0, axis: 'MOVEMENT_DATE' },
       });
       const investments = await client.callTool({ name: 'get_investments', arguments: {} });
-      expect(investments.structuredContent).toMatchObject({ totalCents: 0, active: [] });
+      // A conta da sandbox tem uma caixinha de R$ 1.000,04.
+      expect(investments.structuredContent).toMatchObject({
+        totalCents: 100_004,
+        active: [],
+        reserves: [expect.objectContaining({ balanceCents: 100_004, rateType: 'CDI' })],
+      });
       for (const result of [summary, movements, accounts, costs, investments]) {
         expect(JSON.stringify(result)).not.toMatch(SENSITIVE_KEYS);
         expect(JSON.stringify(result)).not.toMatch(/[\w.+-]+@[\w-]+\.[\w.]+/);

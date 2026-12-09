@@ -4,6 +4,7 @@ import {
   type IAccount,
   type IAccountFacts,
   type IAccountOrigin,
+  type IAccountReserve,
   type ICreditInfo,
 } from '@domain/connection/entity/account';
 import {
@@ -12,7 +13,8 @@ import {
 } from '@domain/connection/repository/i-account-repository';
 import { AccountModel } from '@infrastructure/database/models/m-account';
 
-interface IAccountRecord extends Omit<IAccountFacts, 'credit'> {
+interface IAccountRecord extends Omit<IAccountFacts, 'credit' | 'reserves'> {
+  reserves?: IAccountReserve[];
   _id: { toString(): string };
   connectionId: { toString(): string } | null;
   origin?: IAccountOrigin;
@@ -44,6 +46,13 @@ function toAccount(record: IAccountRecord): IAccount {
           dueDate: record.credit.dueDate ?? null,
         }
       : null,
+    reserves: (record.reserves ?? []).map((reserve) => ({
+      providerReserveId: reserve.providerReserveId,
+      name: reserve.name ?? null,
+      balanceCents: reserve.balanceCents,
+      rateType: reserve.rateType ?? null,
+      rate: reserve.rate ?? null,
+    })),
     transactionsCursor: record.transactionsCursor ?? null,
     factsVersion: record.factsVersion ?? 1,
   };

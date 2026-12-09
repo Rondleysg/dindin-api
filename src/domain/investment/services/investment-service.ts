@@ -41,6 +41,7 @@ export class InvestmentService {
       investments,
       snapshots,
       institutionOf: (connectionId) => institutionOf.get(connectionId) ?? null,
+      accounts,
       today,
     });
   }

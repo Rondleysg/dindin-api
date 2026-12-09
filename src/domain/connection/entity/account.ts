@@ -8,6 +8,21 @@ export interface ICreditInfo {
   readonly dueDate: string | null;
 }
 
+/** Uma caixinha da conta, como o banco a descreve agora. */
+export interface IAccountReserve {
+  readonly providerReserveId: string;
+  readonly name: string | null;
+  readonly balanceCents: number;
+  /** `CDI`, `SELIC`…; com `rate` `120`, é 120% do CDI. */
+  readonly rateType: string | null;
+  readonly rate: number | null;
+}
+
+/** A chave da caixinha nas fotos diárias, ao lado dos investimentos. */
+export function reserveSnapshotKey(providerReserveId: string): string {
+  return `reserve:${providerReserveId}`;
+}
+
 /** O que a conta é, segundo o banco, já no formato do Dindin. */
 export interface IAccountFacts {
   readonly providerAccountId: string;
@@ -30,6 +45,8 @@ export interface IAccountFacts {
   readonly balanceCents: number;
   readonly currencyCode: string;
   readonly credit: ICreditInfo | null;
+  /** As caixinhas, fora de `balanceCents`. Só a conta em reais as tem. */
+  readonly reserves: readonly IAccountReserve[];
 }
 
 export const ACCOUNT_ORIGINS = ['PROVIDER', 'MANUAL'] as const;

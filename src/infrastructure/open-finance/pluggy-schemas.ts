@@ -5,6 +5,7 @@ import {
   type IProviderInvestment,
   type IProviderInvestmentTransaction,
   type IProviderItem,
+  type IProviderReservedBalance,
   type IProviderTransaction,
 } from '@domain/open-finance/i-open-finance-provider';
 
@@ -50,6 +51,25 @@ const itemSchema = z.object({
   connector: connectorSchema,
 });
 
+const reservedBalanceSchema = z.object({
+  identification: text,
+  name: z.string().nullish(),
+  availableAmounts: z
+    .array(
+      z.object({
+        amount: z.number(),
+        currencyCode: z.string().nullish(),
+        remuneration: z
+          .object({
+            indexer: z.string().nullish(),
+            postFixedIndexerPercentage: z.number().nullish(),
+          })
+          .nullish(),
+      }),
+    )
+    .nullish(),
+});
+
 const accountSchema = z.object({
   id: text,
   type: z.enum(['BANK', 'CREDIT']),
@@ -68,6 +88,7 @@ const accountSchema = z.object({
       balanceDueDate: civilDateText.nullish(),
     })
     .nullish(),
+  bankData: z.object({ reservedBalances: z.array(reservedBalanceSchema).nullish() }).nullish(),
 });
 
 const partySchema = z.object({ name: z.string().nullish() }).nullish();
@@ -238,6 +259,27 @@ export function parseItem(raw: unknown): IProviderItem {
   };
 }
 
+/**
+ * A caixinha em reais. `postFixedIndexerPercentage` vem como fração
+ * (`1.2` = 120% do CDI) e vira percentual com duas casas.
+ */
+function toReservedBalance(
+  reserve: z.infer<typeof reservedBalanceSchema>,
+): IProviderReservedBalance {
+  const inReais = (reserve.availableAmounts ?? []).filter(
+    (entry) => (entry.currencyCode ?? 'BRL') === 'BRL',
+  );
+  const remuneration = inReais.find((entry) => entry.remuneration)?.remuneration;
+  const percentage = remuneration?.postFixedIndexerPercentage;
+  return {
+    id: reserve.identification,
+    name: reserve.name?.trim() || null,
+    amount: inReais.reduce((total, entry) => total + entry.amount, 0),
+    indexer: remuneration?.indexer?.trim() || null,
+    indexerPercent: percentage == null ? null : Math.round(percentage * 10_000) / 100,
+  };
+}
+
 export function toProviderAccount(account: z.infer<typeof accountSchema>): IProviderAccount {
   const credit = account.creditData;
   return {
@@ -258,6 +300,7 @@ export function toProviderAccount(account: z.infer<typeof accountSchema>): IProv
           balanceDueDate: credit.balanceDueDate ?? null,
         }
       : null,
+    reservedBalances: (account.bankData?.reservedBalances ?? []).map(toReservedBalance),
   };
 }
 

@@ -50,6 +50,19 @@ export interface IProviderCreditData {
   readonly balanceDueDate: string | null;
 }
 
+/** Uma caixinha da conta: dinheiro separado do saldo livre, que rende à parte. */
+export interface IProviderReservedBalance {
+  readonly id: string;
+  /** O nome que eu dei à caixinha; nem todo banco manda. */
+  readonly name: string | null;
+  /** Em reais. */
+  readonly amount: number;
+  /** `CDI`, `SELIC`…; `null` sem rendimento informado. */
+  readonly indexer: string | null;
+  /** O percentual do indexador: `120` é 120% do CDI. */
+  readonly indexerPercent: number | null;
+}
+
 export interface IProviderAccount {
   readonly id: string;
   readonly type: IProviderAccountType;
@@ -62,6 +75,11 @@ export interface IProviderAccount {
   readonly balance: number;
   readonly currencyCode: string;
   readonly creditData: IProviderCreditData | null;
+  /**
+   * As caixinhas da conta (o "saldo reservado" do Open Finance). Ficam fora de
+   * `balance`: é dinheiro meu que o saldo da conta não mostra.
+   */
+  readonly reservedBalances: readonly IProviderReservedBalance[];
 }
 
 export type IProviderTransactionStatus = 'PENDING' | 'POSTED';

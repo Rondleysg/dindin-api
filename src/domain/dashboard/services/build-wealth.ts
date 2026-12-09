@@ -4,6 +4,8 @@ export interface IWealthAccount {
   readonly origin: 'PROVIDER' | 'MANUAL';
   readonly balanceCents: number;
   readonly currencyCode: string;
+  /** As caixinhas da conta, fora do saldo. */
+  readonly reserves: readonly { readonly balanceCents: number }[];
 }
 
 export interface IWealthInput {
@@ -23,6 +25,7 @@ export interface IWealthInput {
 export interface IWealth {
   /** O dinheiro nas contas em reais: o saldo do banco, e o das contas manuais. */
   readonly accountsCents: number;
+  /** Os investimentos e as caixinhas das contas. */
   readonly investmentsCents: number;
   readonly cardsOwedCents: number;
   readonly loansCents: number;
@@ -47,15 +50,20 @@ export function buildWealth(input: IWealthInput): IWealth {
   for (const m of input.movements) {
     if (manual.has(m.accountId)) accountsCents += m.amountCents;
   }
+  const reservesCents = accounts
+    .filter((a) => a.origin === 'PROVIDER')
+    .flatMap((a) => a.reserves)
+    .reduce((total, reserve) => total + reserve.balanceCents, 0);
+  const investmentsCents = input.investmentsCents + reservesCents;
   return {
     accountsCents,
-    investmentsCents: input.investmentsCents,
+    investmentsCents,
     cardsOwedCents: input.cardsOwedCents,
     loansCents: input.loansCents,
     peopleCents: input.peopleCents,
     netCents:
       accountsCents +
-      input.investmentsCents +
+      investmentsCents +
       input.loansCents +
       input.peopleCents -
       input.cardsOwedCents,

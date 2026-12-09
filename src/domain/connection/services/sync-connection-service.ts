@@ -5,7 +5,12 @@ import {
   type IProviderTransaction,
 } from '@domain/open-finance/i-open-finance-provider';
 import { type IConnection } from '@domain/connection/entity/connection';
-import { type IAccount, TRANSACTION_FACTS_VERSION } from '@domain/connection/entity/account';
+import {
+  type IAccount,
+  type IAccountReserve,
+  reserveSnapshotKey,
+  TRANSACTION_FACTS_VERSION,
+} from '@domain/connection/entity/account';
 import { type IConnectionRepository } from '@domain/connection/repository/i-connection-repository';
 import { type IAccountRepository } from '@domain/connection/repository/i-account-repository';
 import { type IMovementRepository } from '@domain/movement/repository/i-movement-repository';
@@ -14,7 +19,11 @@ import { mapProviderTransaction } from '@domain/movement/services/map-provider-t
 import { type ReclassifyService } from '@domain/classification/services/reclassify-service';
 import { mapProviderBill } from '@domain/card/entity/bill';
 import { type IBillRepository } from '@domain/card/repository/i-bill-repository';
-import { countsInWealth, mapProviderInvestment } from '@domain/investment/entity/investment';
+import {
+  countsInWealth,
+  type IInvestmentSnapshot,
+  mapProviderInvestment,
+} from '@domain/investment/entity/investment';
 import { type IInvestmentRepository } from '@domain/investment/repository/i-investment-repository';
 import { mapProviderAccount } from './map-provider-account';
 import { planItemRead } from './plan-item-read';
@@ -38,6 +47,34 @@ export const SYNC_IN_PROGRESS_MESSAGE = 'Já há uma sincronização em andament
 const INVESTMENTS_NOT_READ =
   'A Pluggy não mandou os investimentos desta vez; ficou o que já estava aqui.';
 const GENERIC_SYNC_ERROR = 'A sincronização falhou. Tente de novo em instantes.';
+
+/**
+ * A foto do dia de cada caixinha da conta, ao lado das dos investimentos. A
+ * caixinha que sumiu entra com zero, para a evolução não carregar o saldo antigo.
+ */
+function reserveSnapshotsOf(
+  account: IAccount,
+  before: readonly IAccountReserve[],
+  now: Date,
+): IInvestmentSnapshot[] {
+  if (account.type !== 'BANK' || account.currencyCode !== 'BRL') return [];
+  const date = toCivilDate(now);
+  const current = new Set(account.reserves.map((reserve) => reserve.providerReserveId));
+  return [
+    ...account.reserves.map((reserve) => ({
+      providerInvestmentId: reserveSnapshotKey(reserve.providerReserveId),
+      date,
+      balanceCents: reserve.balanceCents,
+    })),
+    ...before
+      .filter((reserve) => !current.has(reserve.providerReserveId))
+      .map((reserve) => ({
+        providerInvestmentId: reserveSnapshotKey(reserve.providerReserveId),
+        date,
+        balanceCents: 0,
+      })),
+  ];
+}
 
 export interface ISyncSummary {
   readonly accounts: number;
@@ -119,6 +156,13 @@ export class SyncConnectionService {
     }
 
     const providerAccounts = await provider.listAccounts(connection.itemId);
+    const reservesBefore = new Map(
+      (await accountRepository.listByConnections([connection.id])).map((account) => [
+        account.providerAccountId,
+        account.reserves,
+      ]),
+    );
+    const reserveSnapshots: IInvestmentSnapshot[] = [];
     for (const providerAccount of providerAccounts) {
       const accountIsFresh =
         providerAccount.type === 'CREDIT' ? plan.creditCards : plan.bankAccounts;
@@ -129,6 +173,9 @@ export class SyncConnectionService {
         mapProviderAccount(providerAccount, item.connector),
       );
       totals.accounts += 1;
+      reserveSnapshots.push(
+        ...reserveSnapshotsOf(account, reservesBefore.get(account.providerAccountId) ?? [], now),
+      );
       if (account.type === 'CREDIT') {
         const bills = await provider.listBills(account.providerAccountId);
         await this.deps.billRepository.upsertMany(
@@ -145,6 +192,7 @@ export class SyncConnectionService {
       totals.deleted += result.deleted;
     }
 
+    await this.deps.investmentRepository.recordSnapshots(connection.id, reserveSnapshots);
     const investmentsRead = plan.investments ? await this.syncInvestments(connection, now) : true;
     const notice = investmentsRead
       ? plan.notice

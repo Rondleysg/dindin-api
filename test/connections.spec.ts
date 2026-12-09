@@ -503,7 +503,9 @@ describe('conexões e sync', () => {
 
         expect(await InvestmentModel.countDocuments()).toBe(3);
         const after = await wealth();
-        expect(after.investmentsCents).toBe(100_050);
+        // A conta da sandbox já tem uma caixinha de R$ 1.000,04.
+        expect(before.investmentsCents).toBe(100_004);
+        expect(after.investmentsCents).toBe(100_004 + 100_050);
         expect(after.netCents - before.netCents).toBe(100_050);
       });
 
@@ -552,6 +554,7 @@ describe('conexões e sync', () => {
         expect(snapshots.map((s) => [s.providerInvestmentId, s.date, s.balanceCents])).toEqual([
           ['inv-1', today, 100_070],
           ['inv-2', today, 0],
+          [expect.stringMatching(/^reserve:/), today, 100_004],
         ]);
         const movement = await MovementModel.findOne({ providerTransactionId: applied.id }).lean();
         expect(movement?.annotation).toMatchObject({
@@ -562,14 +565,60 @@ describe('conexões e sync', () => {
         const response = await request(app).get('/api/investments').set('authorization', auth);
         expect(response.status).toBe(200);
         expect(response.body).toMatchObject({
-          totalCents: 100_070,
+          totalCents: 100_070 + 100_004,
           profitCents: 70,
           profitKnown: 'ALL',
           active: [expect.objectContaining({ name: 'CDB Banco', institution: expect.any(String) })],
           closed: [expect.objectContaining({ name: 'CDB Banco', profitCents: null })],
-          evolution: [{ date: today, cents: 100_070 }],
+          evolution: [{ date: today, cents: 100_070 + 100_004 }],
           yieldSince: null,
           month: expect.objectContaining({ appliedCents: 100_000 }),
+        });
+      });
+
+      it('lê as caixinhas da conta, e a que some entra com zero na foto', async () => {
+        const id = await connected();
+        const today = toCivilDate(new Date());
+        const reserve = (id: string, amount: number) => ({
+          id,
+          name: 'Viagem',
+          amount,
+          indexer: 'CDI',
+          indexerPercent: 120,
+        });
+        provider.updateAccount(SANDBOX.checkingId, {
+          reservedBalances: [reserve('r-viagem', 2_000.04), reserve('r-giro', 0.05)],
+        });
+        await sync(id);
+
+        const stored = await AccountModel.findOne({ providerAccountId: SANDBOX.checkingId }).lean();
+        expect(stored?.reserves).toEqual([
+          expect.objectContaining({
+            providerReserveId: 'r-viagem',
+            balanceCents: 200_004,
+            rate: 120,
+          }),
+          expect.objectContaining({ providerReserveId: 'r-giro', balanceCents: 5 }),
+        ]);
+        expect((await wealth()).investmentsCents).toBe(200_009);
+
+        provider.updateAccount(SANDBOX.checkingId, {
+          reservedBalances: [reserve('r-viagem', 2_000.04)],
+        });
+        await sync(id);
+
+        const snapshot = await InvestmentSnapshotModel.findOne({
+          providerInvestmentId: 'reserve:r-giro',
+          date: today,
+        }).lean();
+        expect(snapshot?.balanceCents).toBe(0);
+        const response = await request(app).get('/api/investments').set('authorization', auth);
+        expect(response.body).toMatchObject({
+          totalCents: 200_004,
+          reserves: [
+            expect.objectContaining({ id: 'r-viagem', name: 'Viagem', balanceCents: 200_004 }),
+          ],
+          byType: [{ key: 'RESERVE', cents: 200_004 }],
         });
       });
 

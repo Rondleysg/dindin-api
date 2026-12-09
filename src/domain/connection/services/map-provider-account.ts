@@ -49,5 +49,15 @@ export function mapProviderAccount(
             dueDate: credit.balanceDueDate,
           }
         : null,
+    reserves:
+      account.type === 'BANK'
+        ? account.reservedBalances.map((reserve) => ({
+            providerReserveId: reserve.id,
+            name: reserve.name,
+            balanceCents: toCents(reserve.amount),
+            rateType: reserve.indexer,
+            rate: reserve.indexerPercent,
+          }))
+        : [],
   };
 }

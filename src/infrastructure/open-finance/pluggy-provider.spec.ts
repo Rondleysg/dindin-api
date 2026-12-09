@@ -294,6 +294,50 @@ describe('PluggyProvider', () => {
         },
         { id: 'acc-2', name: 'Cartão', balance: 0, creditData: { balanceDueDate: '2026-12-12' } },
       ]);
+      expect(accounts[0]?.reservedBalances).toEqual([]);
+    });
+
+    it('lê as caixinhas da conta, só em reais, com o rendimento em percentual', async () => {
+      const fake = fakePluggy({
+        '/accounts': () =>
+          json(200, {
+            results: [
+              {
+                id: 'acc-1',
+                type: 'BANK',
+                subtype: 'CHECKING_ACCOUNT',
+                balance: 0.15,
+                bankData: {
+                  transferNumber: '323/0001/123-4',
+                  hasReservedBalance: true,
+                  reservedBalances: [
+                    {
+                      name: ' Viagem ',
+                      identification: 'r-1',
+                      availableAmounts: [
+                        {
+                          amount: 2000.04,
+                          currencyCode: 'BRL',
+                          remuneration: { indexer: 'CDI', postFixedIndexerPercentage: 1.199983 },
+                        },
+                        { amount: 50, currencyCode: 'USD' },
+                      ],
+                    },
+                    { identification: 'r-2', availableAmounts: null },
+                  ],
+                },
+              },
+            ],
+          }),
+      });
+
+      const [account] = await provider(fake).listAccounts(ITEM_ID);
+
+      expect(account?.reservedBalances).toEqual([
+        { id: 'r-1', name: 'Viagem', amount: 2000.04, indexer: 'CDI', indexerPercent: 120 },
+        { id: 'r-2', name: null, amount: 0, indexer: null, indexerPercent: null },
+      ]);
+      expect(JSON.stringify(account)).not.toMatch(/323\/0001/);
     });
   });
 
