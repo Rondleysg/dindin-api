@@ -49,8 +49,12 @@ function median(values: readonly number[]): number {
     : Math.round((sorted[middle - 1]! + sorted[middle]!) / 2);
 }
 
+/** "TRANSFERENCIA RECEBIDA|FULANO" → "Transferencia recebida · fulano". */
 function titleCase(value: string): string {
-  const lower = value.trim().toLowerCase();
+  const lower = value
+    .trim()
+    .replace(/\s*\|\s*/g, ' · ')
+    .toLowerCase();
   return lower.charAt(0).toUpperCase() + lower.slice(1);
 }
 

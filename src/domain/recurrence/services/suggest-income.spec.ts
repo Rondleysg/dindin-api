@@ -59,6 +59,13 @@ describe('suggestIncome', () => {
     ]);
   });
 
+  it('troca a barra da descrição por um separador legível', () => {
+    const movements = ['2026-09-05', '2026-10-05', '2026-11-05'].map((date) =>
+      inflow(date, 100_000, { description: 'TRANSFERENCIA RECEBIDA|ACME' }),
+    );
+    expect(suggestIncome(movements, [], TODAY)[0]?.name).toBe('Transferencia recebida · acme');
+  });
+
   it('ignora o já classificado, o pequeno, o cartão e o que uma receita recorrente já reconhece', () => {
     const months = ['2026-09-01', '2026-10-01', '2026-11-01'];
     const income = months.map((d) => inflow(d, 300_000, { classification: 'INCOME' }));
