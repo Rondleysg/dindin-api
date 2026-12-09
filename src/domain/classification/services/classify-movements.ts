@@ -1,4 +1,5 @@
 import { allocateByLargestRemainder } from '@shared/money/allocate';
+import { addDays } from '@shared/time/civil-date';
 import { type IProviderAccountType } from '@domain/open-finance/i-open-finance-provider';
 import { type IShare } from '@domain/person/entity/share';
 import { type IRecurrence } from '@domain/recurrence/entity/recurrence';
@@ -6,7 +7,7 @@ import { matchRecurrences } from '@domain/recurrence/services/match-recurrences'
 import { type IMovementMethod } from '@domain/movement/entity/movement';
 import { type IAnnotation, type IClassification } from '../entity/annotation';
 import { type IRule, ruleMatches } from '../entity/rule';
-import { normalizeText } from '../entity/text';
+import { matchableText, normalizeText } from '../entity/text';
 
 /** O que o classificador precisa saber de um movimento. */
 export interface IClassifiable {
@@ -26,6 +27,77 @@ export interface IClassifiable {
   readonly manualCategory: { readonly categoryId: string | null } | null;
   /** A pessoa que eu disse que pagou (num recebimento), ou `null`. */
   readonly manualPerson: { readonly personId: string | null } | null;
+  /** O empréstimo que eu disse (numa parcela ou na saída do dinheiro), ou `null`. */
+  readonly manualLoan: { readonly loanId: string | null } | null;
+}
+
+/** O que o classificador precisa saber de um empréstimo para reconhecer as parcelas. */
+export interface ILoanCandidate {
+  readonly id: string;
+  readonly installmentCents: number;
+  readonly lentOn: string;
+  readonly lastDueDate: string;
+  /** O trecho, já normalizado, que reconhece a pessoa no extrato. */
+  readonly contains: string;
+}
+
+/** Até quantos dias depois do último vencimento uma entrada ainda pode ser parcela. */
+export const LOAN_GRACE_DAYS = 90;
+/** A folga no valor de uma parcela: a mesma das recorrentes (15%, no mínimo R$ 2). */
+const LOAN_TOLERANCE_PERCENT = 15;
+const LOAN_MIN_TOLERANCE_CENTS = 200;
+const MIN_LOAN_PATTERN = 3;
+
+interface ILoanMatch {
+  readonly loanId: string;
+  /** Valor exato da parcela e um empréstimo só: dispensa a revisão. */
+  readonly exact: boolean;
+}
+
+/**
+ * O empréstimo de que uma entrada parece ser parcela: a pessoa aparece no
+ * extrato e a data cai entre o empréstimo e o fim do cronograma (com folga).
+ * Vale também para empréstimo baixado: o que ele recebe é dinheiro recuperado.
+ * Com `byAmount`, o valor precisa estar perto da parcela; sem, vale o mais
+ * perto. No empate, o empréstimo mais antigo.
+ */
+function matchLoan(
+  movement: IClassifiable,
+  loans: readonly ILoanCandidate[],
+  options: { readonly byAmount: boolean },
+): ILoanMatch | null {
+  if (movement.amountCents <= 0 || movement.accountType === 'CREDIT') return null;
+  const texts = [movement.description, movement.counterpartyName ?? ''].map(matchableText);
+  const scored = loans
+    .filter(
+      (loan) =>
+        loan.contains.length >= MIN_LOAN_PATTERN &&
+        movement.date >= loan.lentOn &&
+        movement.date <= addDays(loan.lastDueDate, LOAN_GRACE_DAYS) &&
+        texts.some((text) => text.includes(loan.contains)),
+    )
+    .map((loan) => ({ loan, diff: Math.abs(movement.amountCents - loan.installmentCents) }))
+    .filter(
+      ({ loan, diff }) =>
+        !options.byAmount ||
+        diff <=
+          Math.max(
+            LOAN_MIN_TOLERANCE_CENTS,
+            Math.round((loan.installmentCents * LOAN_TOLERANCE_PERCENT) / 100),
+          ),
+    )
+    .sort(
+      (a, b) =>
+        a.diff - b.diff ||
+        a.loan.lentOn.localeCompare(b.loan.lentOn) ||
+        a.loan.id.localeCompare(b.loan.id),
+    );
+  const best = scored[0];
+  if (!best) return null;
+  return {
+    loanId: best.loan.id,
+    exact: best.diff === 0 && scored.filter((s) => s.diff === 0).length === 1,
+  };
 }
 
 /**
@@ -155,6 +227,9 @@ function scaleShares(shares: readonly IShare[] | null, amountCents: number): ISh
  * 1. a minha correção manual;
  * 2. a detecção pelos fatos (`PAGAMENTO_FATURA` no cartão, resgate de
  *    aplicação, folha de pagamento);
+ * 2b. a parcela de empréstimo: entrada de quem tem empréstimo ativo comigo,
+ *    perto do valor da parcela. Valor exato de um empréstimo só dispensa a
+ *    revisão; o resto entra em "a revisar";
  * 3. a assinatura ou receita recorrente que reconhece o movimento
  *    ({@link matchRecurrences});
  * 4. a regra mais nova que casa;
@@ -175,6 +250,7 @@ export function classifyMovements(
   movements: readonly IClassifiable[],
   rulesInput: readonly IRule[],
   recurrences: readonly IRecurrence[] = [],
+  loans: readonly ILoanCandidate[] = [],
 ): Map<string, IAnnotation> {
   const rules = [...rulesInput].sort(
     (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id),
@@ -183,15 +259,20 @@ export function classifyMovements(
   const recognized = matchRecurrences(recurrences, movements);
   const facts = new Map<string, IDetection>();
   const ruled = new Map<string, IRule>();
+  const suggestedLoans = new Map<string, ILoanMatch>();
   for (const movement of movements) {
     if (movement.manualClassification) continue;
     const fact = detectFromFacts(movement);
     if (fact) facts.set(movement.id, fact);
-    if (recognized.has(movement.id) && !(fact && !fact.lowConfidence)) continue;
-    if (!fact || fact.lowConfidence) {
-      const rule = firstRule(rules, movement, 'classification');
-      if (rule) ruled.set(movement.id, rule);
+    if (fact && !fact.lowConfidence) continue;
+    const loan = matchLoan(movement, loans, { byAmount: true });
+    if (loan) {
+      suggestedLoans.set(movement.id, loan);
+      continue;
     }
+    if (recognized.has(movement.id)) continue;
+    const rule = firstRule(rules, movement, 'classification');
+    if (rule) ruled.set(movement.id, rule);
   }
 
   const pairs = new Map<string, IDetection>();
@@ -199,7 +280,8 @@ export function classifyMovements(
     !movement.manualClassification &&
     !facts.has(movement.id) &&
     !ruled.has(movement.id) &&
-    !recognized.has(movement.id);
+    !recognized.has(movement.id) &&
+    !suggestedLoans.has(movement.id);
 
   // Pagamento de fatura: o crédito no cartão acha o débito de mesmo valor na conta.
   const cardPayments = movements.filter(
@@ -252,6 +334,7 @@ export function classifyMovements(
     const paired = pairs.get(movement.id);
     const match = recognized.get(movement.id);
     const recurrence = match ? recurrenceById.get(match.recurrenceId) : undefined;
+    const suggestedLoan = suggestedLoans.get(movement.id);
 
     let classificationRule: IRule | null = null;
     let classification: Pick<
@@ -267,6 +350,13 @@ export function classifyMovements(
       };
     } else if (fact && !fact.lowConfidence) {
       classification = { ...fact, classificationSource: 'DETECTION' };
+    } else if (suggestedLoan) {
+      classification = {
+        classification: 'LOAN_REPAYMENT',
+        classificationSource: 'DETECTION',
+        lowConfidence: !suggestedLoan.exact,
+        linkedMovementId: null,
+      };
     } else if (recurrence) {
       classification = {
         classification: recurrence.kind,
@@ -311,6 +401,26 @@ export function classifyMovements(
       }
     }
 
+    let loanId: string | null = null;
+    let loanSource: IAnnotation['loanSource'] = null;
+    if (
+      classification.classification === 'LOAN_REPAYMENT' ||
+      classification.classification === 'LOAN_DISBURSEMENT'
+    ) {
+      if (movement.manualLoan) {
+        loanId = movement.manualLoan.loanId;
+        loanSource = 'MANUAL';
+      } else {
+        const loan =
+          suggestedLoan ??
+          (classification.classification === 'LOAN_REPAYMENT'
+            ? matchLoan(movement, loans, { byAmount: false })
+            : null);
+        loanId = loan?.loanId ?? null;
+        loanSource = loan ? 'DETECTION' : null;
+      }
+    }
+
     // A recorrência fica ligada só se o movimento acabou com a classificação dela.
     const linked =
       recurrence && classification.classification === recurrence.kind ? recurrence : null;
@@ -334,6 +444,8 @@ export function classifyMovements(
       ...classification,
       personId,
       personSource,
+      loanId,
+      loanSource,
       categoryId,
       categorySource,
       ruleId: usedRule?.id ?? null,

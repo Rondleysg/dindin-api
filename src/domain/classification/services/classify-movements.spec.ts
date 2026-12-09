@@ -1,6 +1,6 @@
 import { type IRecurrence } from '@domain/recurrence/entity/recurrence';
 import { type IRule } from '../entity/rule';
-import { classifyMovements, type IClassifiable } from './classify-movements';
+import { classifyMovements, type IClassifiable, type ILoanCandidate } from './classify-movements';
 
 let sequence = 0;
 function movement(overrides: Partial<IClassifiable> = {}): IClassifiable {
@@ -18,6 +18,7 @@ function movement(overrides: Partial<IClassifiable> = {}): IClassifiable {
     manualClassification: null,
     manualCategory: null,
     manualPerson: null,
+    manualLoan: null,
     ...overrides,
   };
 }
@@ -71,8 +72,9 @@ function classify(
   movements: IClassifiable[],
   rules: IRule[] = [],
   recurrences: IRecurrence[] = [],
+  loans: ILoanCandidate[] = [],
 ) {
-  const result = classifyMovements(movements, rules, recurrences);
+  const result = classifyMovements(movements, rules, recurrences, loans);
   return (m: IClassifiable) => {
     const annotation = result.get(m.id);
     if (!annotation) throw new Error(`sem anotação para ${m.id}`);
@@ -544,6 +546,110 @@ describe('classifyMovements', () => {
 
       expect(of(out)).toMatchObject({ classification: 'EXPENSE', recurrenceId: 'rec' });
       expect(of(inflow).classification).toBe('UNCLASSIFIED');
+    });
+  });
+
+  describe('parcela de empréstimo', () => {
+    const loan = (overrides: Partial<ILoanCandidate> = {}): ILoanCandidate => ({
+      id: 'loan-bia',
+      installmentCents: 13_000,
+      lentOn: '2026-10-01',
+      lastDueDate: '2026-12-31',
+      contains: 'BEATRIZ LIMA',
+      ...overrides,
+    });
+    const pix = (amountCents: number, overrides: Partial<IClassifiable> = {}) =>
+      movement({
+        amountCents,
+        description: 'PIX RECEBIDO',
+        counterpartyName: 'Beatriz Lima',
+        ...overrides,
+      });
+
+    it('valor exato de um empréstimo só: parcela, sem revisão', () => {
+      const exact = pix(13_000);
+      expect(classify([exact], [], [], [loan()])(exact)).toMatchObject({
+        classification: 'LOAN_REPAYMENT',
+        classificationSource: 'DETECTION',
+        lowConfidence: false,
+        loanId: 'loan-bia',
+        loanSource: 'DETECTION',
+      });
+    });
+
+    it('valor perto vai para a revisão; longe, não é parcela', () => {
+      const close = pix(12_000);
+      const far = pix(3_000);
+      const of = classify([close, far], [], [], [loan()]);
+      expect(of(close)).toMatchObject({ classification: 'LOAN_REPAYMENT', lowConfidence: true });
+      expect(of(far)).toMatchObject({ classification: 'UNCLASSIFIED', loanId: null });
+    });
+
+    it('vence a regra da pessoa, mas não a correção à mão', () => {
+      const rules = [
+        rule({
+          field: 'COUNTERPARTY',
+          contains: 'BEATRIZ',
+          direction: 'IN',
+          classification: 'PERSON_REPAYMENT',
+          personId: 'bia',
+        }),
+      ];
+      const auto = pix(13_000);
+      const manual = pix(13_000, { manualClassification: 'INCOME' });
+      const of = classify([auto, manual], rules, [], [loan()]);
+      expect(of(auto)).toMatchObject({ classification: 'LOAN_REPAYMENT', personId: null });
+      expect(of(manual)).toMatchObject({ classification: 'INCOME', loanId: null });
+    });
+
+    it('fora da janela do empréstimo, ou de outra pessoa, não é parcela', () => {
+      const before = pix(13_000, { date: '2026-09-30' });
+      const longAfter = pix(13_000, { date: '2027-04-01' });
+      const other = pix(13_000, { counterpartyName: 'Carlos' });
+      const of = classify([before, longAfter, other], [], [], [loan()]);
+      for (const m of [before, longAfter, other]) {
+        expect(of(m).classification).toBe('UNCLASSIFIED');
+      }
+    });
+
+    it('dois empréstimos com a mesma parcela: fica com o mais antigo, e vai para a revisão', () => {
+      const payment = pix(13_000);
+      const annotation = classify(
+        [payment],
+        [],
+        [],
+        [loan({ id: 'loan-new', lentOn: '2026-11-01' }), loan()],
+      )(payment);
+      expect(annotation).toMatchObject({ loanId: 'loan-bia', lowConfidence: true });
+    });
+
+    it('parcela marcada à mão sem empréstimo acha o da pessoa pelo texto', () => {
+      const manual = pix(50_000, { manualClassification: 'LOAN_REPAYMENT' });
+      const lone = pix(50_000, {
+        counterpartyName: 'Carlos',
+        manualClassification: 'LOAN_REPAYMENT',
+      });
+      const of = classify([manual, lone], [], [], [loan()]);
+      expect(of(manual)).toMatchObject({ loanId: 'loan-bia', loanSource: 'DETECTION' });
+      expect(of(lone)).toMatchObject({ classification: 'LOAN_REPAYMENT', loanId: null });
+    });
+
+    it('o empréstimo dito à mão vale, também na saída do dinheiro', () => {
+      const out = movement({
+        amountCents: -100_000,
+        manualClassification: 'LOAN_DISBURSEMENT',
+        manualLoan: { loanId: 'loan-bia' },
+      });
+      expect(classify([out], [], [], [loan()])(out)).toMatchObject({
+        classification: 'LOAN_DISBURSEMENT',
+        loanId: 'loan-bia',
+        loanSource: 'MANUAL',
+      });
+    });
+
+    it('no cartão, entrada nunca é parcela', () => {
+      const card = pix(13_000, { accountType: 'CREDIT', method: 'OTHER' });
+      expect(classify([card], [], [], [loan()])(card).classification).not.toBe('LOAN_REPAYMENT');
     });
   });
 });

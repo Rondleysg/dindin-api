@@ -23,6 +23,9 @@ import { CardController } from '@application/controllers/card-controller';
 import { PersonController } from '@application/controllers/person-controller';
 import { RecurrenceController } from '@application/controllers/recurrence-controller';
 import { DashboardController } from '@application/controllers/dashboard-controller';
+import { LoanController } from '@application/controllers/loan-controller';
+import { LoanService } from '@domain/loan/services/loan-service';
+import { LoanRepository } from '@infrastructure/database/repositories/loan-repository';
 import { RecurrenceService } from '@domain/recurrence/services/recurrence-service';
 import { MonthSummaryService } from '@domain/dashboard/services/month-summary-service';
 import { RecurrenceRepository } from '@infrastructure/database/repositories/recurrence-repository';
@@ -90,6 +93,7 @@ export function createOpenFinanceModule(deps: {
   const settingsRepository = new SettingsRepository();
   const purchaseSplitRepository = new PurchaseSplitRepository();
   const recurrenceRepository = new RecurrenceRepository();
+  const loanRepository = new LoanRepository();
 
   // Um só: é ele que põe as reclassificações em fila.
   const reclassifyService = new ReclassifyService({
@@ -97,6 +101,14 @@ export function createOpenFinanceModule(deps: {
     accountRepository,
     ruleRepository,
     recurrenceRepository,
+    loanRepository,
+    personRepository,
+  });
+  const loanService = new LoanService({
+    loanRepository,
+    personRepository,
+    movementRepository,
+    reclassifyService,
   });
   const listConnectionsService = new ListConnectionsService({
     connectionRepository,
@@ -159,6 +171,7 @@ export function createOpenFinanceModule(deps: {
         categoryRepository,
         ruleRepository,
         personRepository,
+        loanRepository,
         reclassifyService,
       }),
       manualMovementService: new ManualMovementService({
@@ -166,6 +179,7 @@ export function createOpenFinanceModule(deps: {
         accountRepository,
         categoryRepository,
         personRepository,
+        loanRepository,
         reclassifyService,
       }),
       authMiddleware,
@@ -200,9 +214,11 @@ export function createOpenFinanceModule(deps: {
         cardService,
         personService,
         recurrenceService,
+        loanService,
       }),
       authMiddleware,
     }),
+    new LoanController({ loanService, authMiddleware }),
   ];
 
   return {

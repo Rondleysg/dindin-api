@@ -26,6 +26,10 @@ const manualSchema = new Schema(
       type: new Schema({ personId: { type: Types.ObjectId, default: null } }, { _id: false }),
       default: null,
     },
+    loan: {
+      type: new Schema({ loanId: { type: Types.ObjectId, default: null } }, { _id: false }),
+      default: null,
+    },
     // `null` = sem rateio. Pessoa `null` = a minha parte.
     split: { type: [shareSchema], default: null },
   },
@@ -43,6 +47,8 @@ const annotationSchema = new Schema(
     lowConfidence: { type: Boolean, required: true },
     personId: { type: Types.ObjectId, default: null },
     personSource: { type: String, enum: ANNOTATION_SOURCES, default: null },
+    loanId: { type: Types.ObjectId, default: null },
+    loanSource: { type: String, enum: ANNOTATION_SOURCES, default: null },
     recurrenceId: { type: Types.ObjectId, default: null },
     recurrenceMonth: { type: String, default: null },
     split: { type: [shareSchema], default: null },
@@ -85,5 +91,7 @@ movementSchema.index({ 'annotation.categoryId': 1, deletedAt: 1, date: -1 });
 // O saldo das pessoas: os recebimentos.
 movementSchema.index({ 'annotation.personId': 1, deletedAt: 1 });
 movementSchema.index({ 'annotation.recurrenceId': 1, deletedAt: 1 });
+// Os recebimentos de cada empréstimo.
+movementSchema.index({ 'annotation.loanId': 1, deletedAt: 1 });
 
 export const MovementModel = model('Movement', movementSchema, 'movements');

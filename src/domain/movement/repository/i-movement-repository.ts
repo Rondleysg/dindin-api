@@ -34,6 +34,7 @@ export interface IManualPatch {
   readonly classification?: IClassification | null;
   readonly category?: { readonly categoryId: string | null } | null;
   readonly person?: { readonly personId: string | null } | null;
+  readonly loan?: { readonly loanId: string | null } | null;
 }
 
 export interface INewManualMovement {
@@ -96,6 +97,12 @@ export interface IMovementRepository {
   listRecognized(): Promise<readonly IMovement[]>;
   /** Os recebimentos de pessoa não apagados: classificados `PERSON_REPAYMENT` e com pessoa. */
   listRepayments(): Promise<readonly IMovement[]>;
+  /** Os movimentos não apagados ligados a um empréstimo (parcelas e dinheiro emprestado). */
+  listLoanMovements(): Promise<readonly IMovement[]>;
+  /** Quantos movimentos não apagados estão ligados ao empréstimo. */
+  countByLoan(loanId: string): Promise<number>;
+  /** Tira o empréstimo da correção manual de quem apontava para ele. */
+  clearManualLoan(loanId: string): Promise<void>;
   createManual(movement: INewManualMovement, now: Date): Promise<IMovement>;
   softDelete(id: string, now: Date): Promise<void>;
 }

@@ -68,6 +68,7 @@ function input(
     cardIds: new Set(['acc-card']),
     movements,
     othersByMovement: new Map(),
+    loansExpectedCents: 0,
     bills: [
       {
         cardId: 'acc-card',
@@ -173,6 +174,41 @@ describe('buildMonthSummary', () => {
 
     expect(end.leftover.realizedCents).toBe(end.leftover.projectedCents);
     expect(end.leftover.projectedCents).toBe(start.leftover.projectedCents);
+  });
+
+  it('a parcela de empréstimo prevista entra na sobra projetada, e o dinheiro emprestado sai', () => {
+    const start = buildMonthSummary(input('2026-12-01', [], {}, { loansExpectedCents: 13_000 }));
+    expect(start.loans).toEqual({ expectedCents: 13_000, receivedCents: 0, lentCents: 0 });
+    expect(start.leftover.projectedCents - start.leftover.realizedCents).toBe(
+      500_000 + 20_000 - 4000 + 13_000,
+    );
+
+    const movements = [
+      movement({
+        id: 'mov-parcela',
+        date: '2026-12-08',
+        amountCents: 13_000,
+        classification: 'LOAN_REPAYMENT',
+      }),
+      movement({
+        id: 'mov-emprestei',
+        date: '2026-12-09',
+        amountCents: -50_000,
+        classification: 'LOAN_DISBURSEMENT',
+      }),
+    ];
+    const later = buildMonthSummary(
+      input('2026-12-10', movements, {}, { loansExpectedCents: 13_000 }),
+    );
+    expect(later.loans).toEqual({
+      expectedCents: 13_000,
+      receivedCents: 13_000,
+      lentCents: 50_000,
+    });
+    // A parcela passa de prevista a recebida; o empréstimo dado não é gasto, mas sai.
+    expect(later.leftover.realizedCents).toBe(start.leftover.realizedCents + 13_000 - 50_000);
+    expect(later.leftover.projectedCents).toBe(start.leftover.projectedCents - 50_000);
+    expect(later.myExpense.totalCents).toBe(0);
   });
 
   it('meu gasto tira a parte dos outros e o estorno, e as categorias somam o mesmo', () => {

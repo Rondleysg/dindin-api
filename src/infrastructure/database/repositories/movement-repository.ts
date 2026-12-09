@@ -29,6 +29,8 @@ interface IAnnotationRecord extends Omit<
   | 'linkedMovementId'
   | 'personId'
   | 'personSource'
+  | 'loanId'
+  | 'loanSource'
   | 'recurrenceId'
   | 'recurrenceMonth'
   | 'split'
@@ -38,6 +40,8 @@ interface IAnnotationRecord extends Omit<
   linkedMovementId: IId | null;
   personId?: IId | null;
   personSource?: IAnnotation['personSource'];
+  loanId?: IId | null;
+  loanSource?: IAnnotation['loanSource'];
   recurrenceId?: IId | null;
   recurrenceMonth?: string | null;
   split?: IShareRecord[] | null;
@@ -57,6 +61,7 @@ interface IMovementRecord extends Omit<IMovementFacts, 'installment'> {
     classification?: IManualAnnotation['classification'];
     category?: { categoryId?: IId | null } | null;
     person?: { personId?: IId | null } | null;
+    loan?: { loanId?: IId | null } | null;
     split?: IShareRecord[] | null;
   } | null;
   annotation?: IAnnotationRecord | null;
@@ -81,6 +86,8 @@ function toAnnotation(record: IAnnotationRecord): IAnnotation {
     lowConfidence: record.lowConfidence,
     personId: idOrNull(record.personId),
     personSource: record.personSource ?? null,
+    loanId: idOrNull(record.loanId ?? null),
+    loanSource: record.loanSource ?? null,
     recurrenceId: idOrNull(record.recurrenceId ?? null),
     recurrenceMonth: record.recurrenceMonth ?? null,
     split: record.split ? toShares(record.split) : null,
@@ -127,6 +134,7 @@ function toMovement(record: IMovementRecord): IMovement {
         ? { categoryId: idOrNull(record.manual.category.categoryId) }
         : null,
       person: record.manual?.person ? { personId: idOrNull(record.manual.person.personId) } : null,
+      loan: record.manual?.loan ? { loanId: idOrNull(record.manual.loan.loanId) } : null,
       split: record.manual?.split ? toShares(record.manual.split) : null,
     },
     annotation: record.annotation ? toAnnotation(record.annotation) : null,
@@ -141,6 +149,7 @@ function toAnnotationRecord(annotation: IAnnotation): Record<string, unknown> {
     ruleId: objectIdOrNull(annotation.ruleId),
     linkedMovementId: objectIdOrNull(annotation.linkedMovementId),
     personId: objectIdOrNull(annotation.personId),
+    loanId: objectIdOrNull(annotation.loanId),
     recurrenceId: objectIdOrNull(annotation.recurrenceId),
     split: annotation.split
       ? annotation.split.map((share) => ({
@@ -344,6 +353,9 @@ export class MovementRepository implements IMovementRepository {
         ? { personId: objectIdOrNull(patch.person.personId) }
         : null;
     }
+    if (patch.loan !== undefined) {
+      set['manual.loan'] = patch.loan ? { loanId: objectIdOrNull(patch.loan.loanId) } : null;
+    }
     if (Object.keys(set).length === 0) return;
     await MovementModel.updateMany(
       { _id: { $in: validObjectIds(ids) }, deletedAt: null },
@@ -384,6 +396,30 @@ export class MovementRepository implements IMovementRepository {
     return records.map(toMovement);
   }
 
+  async listLoanMovements(): Promise<readonly IMovement[]> {
+    const records = await MovementModel.find({
+      deletedAt: null,
+      'annotation.loanId': { $ne: null },
+    }).lean<IMovementRecord[]>();
+    return records.map(toMovement);
+  }
+
+  async countByLoan(loanId: string): Promise<number> {
+    if (!isValidObjectId(loanId)) return 0;
+    return MovementModel.countDocuments({
+      deletedAt: null,
+      'annotation.loanId': new Types.ObjectId(loanId),
+    });
+  }
+
+  async clearManualLoan(loanId: string): Promise<void> {
+    if (!isValidObjectId(loanId)) return;
+    await MovementModel.updateMany(
+      { 'manual.loan.loanId': new Types.ObjectId(loanId) },
+      { $set: { 'manual.loan': null } },
+    );
+  }
+
   async createManual(movement: INewManualMovement, now: Date): Promise<IMovement> {
     // Meio-dia em São Paulo: o instante cai no dia civil escolhido em qualquer fuso do Brasil.
     const occurredAt = new Date(`${movement.date}T15:00:00.000Z`);
@@ -411,6 +447,7 @@ export class MovementRepository implements IMovementRepository {
         person: movement.manual.person
           ? { personId: objectIdOrNull(movement.manual.person.personId) }
           : null,
+        loan: movement.manual.loan ? { loanId: objectIdOrNull(movement.manual.loan.loanId) } : null,
         split: null,
       },
     });

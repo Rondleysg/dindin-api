@@ -32,16 +32,17 @@ O Dindin tem duas partes, e você precisa das duas:
 
 ### O que tem em cada tela
 
-| Tela              | O que você faz ali                                                                                                                          |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| **início**        | O resumo do mês: sobra, receitas, gastos, faturas, o que as pessoas devem e para onde foi o dinheiro. Avisa quando um banco precisa de você |
-| **extrato**       | Todas as contas numa lista só, com filtros. Classifique, categorize e divida gastos, um a um ou vários de uma vez                           |
-| **cartões**       | Limite usado e disponível, a fatura aberta e a fechada. Cada fatura mostra os lançamentos e as parcelas que ainda vão cair                  |
-| **pessoas**       | Quanto cada pessoa te deve, o que já venceu e o que vai vencer, e uma mensagem de cobrança pronta para copiar                               |
-| **recorrentes**   | Assinaturas e receitas fixas, como o salário. O Dindin reconhece cada cobrança no extrato e avisa a que atrasou ou não veio                 |
-| **categorias**    | As suas categorias de gasto e de receita, e as regras que classificam sozinhas                                                              |
-| **conexões**      | Os bancos conectados, com contas e saldos. Também dá para criar contas manuais, como dinheiro em espécie ou vale-refeição                   |
-| **configurações** | Baixar todos os seus dados, ver os acessos recentes à sua conta e apagar tudo                                                               |
+| Tela              | O que você faz ali                                                                                                                           |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| **início**        | O resumo do mês: sobra, receitas, gastos, faturas, o que as pessoas devem e para onde foi o dinheiro. Avisa quando um banco precisa de você  |
+| **extrato**       | Todas as contas numa lista só, com filtros. Classifique, categorize e divida gastos, um a um ou vários de uma vez                            |
+| **cartões**       | Limite usado e disponível, a fatura aberta e a fechada. Cada fatura mostra os lançamentos e as parcelas que ainda vão cair                   |
+| **empréstimos**   | Dinheiro que você emprestou a juros: a taxa ao mês, o cronograma, o que já voltou, o lucro e o que está atrasado. As parcelas vêm do extrato |
+| **pessoas**       | Quanto cada pessoa te deve, o que já venceu e o que vai vencer, e uma mensagem de cobrança pronta para copiar                                |
+| **recorrentes**   | Assinaturas e receitas fixas, como o salário. O Dindin reconhece cada cobrança no extrato e avisa a que atrasou ou não veio                  |
+| **categorias**    | As suas categorias de gasto e de receita, e as regras que classificam sozinhas                                                               |
+| **conexões**      | Os bancos conectados, com contas e saldos. Também dá para criar contas manuais, como dinheiro em espécie ou vale-refeição                    |
+| **configurações** | Baixar todos os seus dados, ver os acessos recentes à sua conta e apagar tudo                                                                |
 
 ## Antes de começar
 
@@ -151,6 +152,7 @@ da275690-cb5e-454f-ac6d-42f51616121e
 - **Avisos.** Quando um banco precisa de você, aparece um aviso no início e em conexões.
 - **Autorização do banco: vale 1 ano.** O Dindin avisa 30 dias antes de vencer. Para renovar, autorize o banco de novo no Meu Pluggy. Se o código da conexão mudar, conecte o novo: as suas anotações continuam. [Mais detalhes](DEPLOY.md#renovar-o-consentimento).
 - **Client Secret da Pluggy: vale 180 dias.** Anote na agenda e troque uns dias antes. [Como trocar](DEPLOY.md#rotacionar-o-clientsecret-da-pluggy).
+- **Empréstimos.** Cadastre o empréstimo com a pessoa, o valor e a parcela. Quando o Pix dela cai no extrato com o valor da parcela, o Dindin liga sozinho; com um valor diferente, a parcela vai para "a revisar". Se o nome no Pix não for o nome que você deu à pessoa, preencha "como aparece no extrato" no empréstimo.
 - **Backup.** Quase tudo pode ser lido de novo do banco, mas as suas anotações, pessoas e regras só existem no Dindin. [Como fazer backup](BACKUP.md).
 - **Sempre ligado.** Para o Dindin atualizar mesmo com o seu computador desligado, rode-o num mini PC ou num servidor. [Como instalar num servidor](DEPLOY.md).
 
