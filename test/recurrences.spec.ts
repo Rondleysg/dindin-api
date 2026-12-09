@@ -245,6 +245,36 @@ describe('assinaturas, receitas e o resumo do mês', () => {
     }
   });
 
+  it('o início traz, junto do resumo, a tendência, o ritmo, o patrimônio e a agenda', async () => {
+    const month = monthOf(toCivilDate(new Date()));
+    const dashboard = (await api.get('/api/dashboard')).body as {
+      month: string;
+      previous: { month: string };
+      trend: { month: string }[];
+      pace: { days: unknown[]; today: number | null; axis: string };
+      wealth: { axis: string; netCents: number };
+      upcoming: { from: string; to: string; items: unknown[] };
+      insights: { tone: string; text: string }[];
+    };
+
+    expect(dashboard.month).toBe(month);
+    expect(dashboard.previous.month).toBe(addMonthsToMonth(month, -1));
+    expect(dashboard.trend.map((t) => t.month)).toEqual(
+      [-5, -4, -3, -2, -1, 0].map((n) => addMonthsToMonth(month, n)),
+    );
+    expect(dashboard.pace.today).toBe(Number(toCivilDate(new Date()).slice(8, 10)));
+    expect(dashboard.pace.axis).toBe('MOVEMENT_DATE');
+    expect(dashboard.wealth.axis).toBe('NOW');
+    expect(dashboard.upcoming.from).toBe(toCivilDate(new Date()));
+    expect(dashboard.upcoming.to).toBe(addDays(toCivilDate(new Date()), 6));
+    expect(Array.isArray(dashboard.insights)).toBe(true);
+
+    const past = (await api.get('/api/dashboard').query({ month: addMonthsToMonth(month, -2) }))
+      .body as { pace: { today: number | null }; insights: unknown[] };
+    expect(past.pace.today).toBeNull();
+    expect(past.insights).toEqual([]);
+  });
+
   it('editar o fim ou apagar a recorrência desfaz o reconhecimento', async () => {
     const recurrence = await streaming();
     const before = monthOf(addDays(CHARGE_DATE, -40));

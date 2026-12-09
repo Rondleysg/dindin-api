@@ -140,6 +140,22 @@ export interface IMonthSummary {
 
 const sum = (values: readonly number[]): number => values.reduce((a, b) => a + b, 0);
 
+/**
+ * Quanto de um lançamento é gasto meu: o gasto conta positivo, o estorno
+ * negativo, e a parte dos outros sai. Qualquer outra classificação dá zero.
+ */
+export function mySpendOf(
+  movement: ISummaryMovement,
+  othersByMovement: ReadonlyMap<string, number>,
+): number {
+  if (movement.classification !== 'EXPENSE' && movement.classification !== 'REFUND') return 0;
+  const value =
+    movement.classification === 'REFUND'
+      ? -Math.abs(movement.amountCents)
+      : Math.abs(movement.amountCents);
+  return value - (othersByMovement.get(movement.id) ?? 0);
+}
+
 /** O resumo de um mês. Função pura. */
 export function buildMonthSummary(input: IMonthSummaryInput): IMonthSummary {
   const { month, startDate } = input;
@@ -215,7 +231,7 @@ export function buildMonthSummary(input: IMonthSummaryInput): IMonthSummary {
 
   const byCategory = new Map<string | null, number>();
   for (const m of spending) {
-    const mine = valueOf(m) - (input.othersByMovement.get(m.id) ?? 0);
+    const mine = mySpendOf(m, input.othersByMovement);
     byCategory.set(m.categoryId, (byCategory.get(m.categoryId) ?? 0) + mine);
   }
   const categoryOf = new Map(input.categories.map((c) => [c.id, c]));

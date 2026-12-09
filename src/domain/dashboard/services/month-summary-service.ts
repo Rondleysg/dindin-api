@@ -1,4 +1,4 @@
-import { monthOf, toCivilDate } from '@shared/time/civil-date';
+import { addDays, addMonthsToMonth, monthOf, toCivilDate } from '@shared/time/civil-date';
 import { defaultAnnotation } from '@domain/classification/entity/annotation';
 import { type ICategoryRepository } from '@domain/classification/repository/i-category-repository';
 import { type IAccountRepository } from '@domain/connection/repository/i-account-repository';
@@ -8,7 +8,47 @@ import { type PersonService } from '@domain/person/services/person-service';
 import { type RecurrenceService } from '@domain/recurrence/services/recurrence-service';
 import { type LoanService } from '@domain/loan/services/loan-service';
 import { expectedLoanInflow } from '@domain/loan/services/loan-inflow';
-import { buildMonthSummary, type IMonthSummary, type ISummaryBill } from './build-month-summary';
+import { allocateReceived, buildLoanSchedule } from '@domain/loan/services/loan-schedule';
+import {
+  buildMonthSummary,
+  type IMonthSummary,
+  type IMonthSummaryInput,
+  type ISummaryBill,
+} from './build-month-summary';
+import { buildSpendingPace, type ISpendingPace } from './build-spending-pace';
+import { buildWealth, type IWealth } from './build-wealth';
+import { buildUpcoming, UPCOMING_DAYS, type IUpcoming } from './build-upcoming';
+import { buildInsights, type IInsight } from './build-insights';
+import { owedBills } from './owed-bills';
+
+/** Quantos meses a tendência mostra, contando o mês escolhido. */
+export const TREND_MONTHS = 6;
+
+/**
+ * O início: o resumo do mês e, junto, o que dá retorno sobre ele. Cada bloco
+ * diz o próprio eixo de tempo: `pace` e `trend` seguem o mês escolhido;
+ * `wealth` e `upcoming` são sempre de agora.
+ */
+export interface IDashboard extends IMonthSummary {
+  /** O mês anterior, para comparar: a sobra, o meu gasto e as categorias. */
+  readonly previous: {
+    readonly month: string;
+    readonly leftoverRealizedCents: number;
+    readonly myExpenseCents: number;
+    readonly categories: readonly { readonly categoryId: string | null; readonly cents: number }[];
+  };
+  /** Os últimos meses até o escolhido: o que entrou, o meu gasto e a sobra realizada. */
+  readonly trend: readonly {
+    readonly month: string;
+    readonly incomeCents: number;
+    readonly myExpenseCents: number;
+    readonly leftoverCents: number;
+  }[];
+  readonly pace: ISpendingPace;
+  readonly wealth: IWealth;
+  readonly upcoming: IUpcoming;
+  readonly insights: readonly IInsight[];
+}
 
 export interface IMonthSummaryDeps {
   readonly movementRepository: IMovementRepository;
@@ -21,40 +61,72 @@ export interface IMonthSummaryDeps {
   readonly today?: () => string;
 }
 
-/** O resumo de um mês ({@link buildMonthSummary}), com o que ele precisa lido de uma vez. */
+/** O início ({@link IDashboard}), com o que ele precisa lido de uma vez. */
 export class MonthSummaryService {
   constructor(private readonly deps: IMonthSummaryDeps) {}
 
-  async execute(month?: string): Promise<IMonthSummary> {
+  async execute(month?: string): Promise<IDashboard> {
     const today = this.deps.today?.() ?? toCivilDate(new Date());
     const target = month ?? monthOf(today);
-    const [movements, accounts, categories, cards, shares, people, occurrences, loans] =
-      await Promise.all([
-        this.deps.movementRepository.listActive(),
-        this.deps.accountRepository.listAll(),
-        this.deps.categoryRepository.list(),
-        this.deps.cardService.list(),
-        this.deps.personService.shares(),
-        this.deps.personService.list(),
-        this.deps.recurrenceService.occurrencesIn(target),
-        this.deps.loanService.withPayments(),
-      ]);
+    const thisMonth = monthOf(today);
+    const lastUpcomingMonth = monthOf(addDays(today, UPCOMING_DAYS - 1));
+    const [
+      movements,
+      accounts,
+      categories,
+      cards,
+      shares,
+      people,
+      occurrences,
+      upcomingOccurrences,
+      loans,
+      loanViews,
+    ] = await Promise.all([
+      this.deps.movementRepository.listActive(),
+      this.deps.accountRepository.listAll(),
+      this.deps.categoryRepository.list(),
+      this.deps.cardService.list(),
+      this.deps.personService.shares(),
+      this.deps.personService.list(),
+      this.deps.recurrenceService.occurrencesIn(target),
+      Promise.all(
+        [...new Set([thisMonth, lastUpcomingMonth])].map((m) =>
+          this.deps.recurrenceService.occurrencesIn(m),
+        ),
+      ).then((lists) => lists.flat()),
+      this.deps.loanService.withPayments(),
+      this.deps.loanService.list(),
+    ]);
 
-    const bills: ISummaryBill[] = [];
-    for (const card of cards) {
-      const { bills: cardBills } = await this.deps.cardService.bills(card.id);
-      const bill = cardBills.find((b) => b.month === target);
-      if (!bill) continue;
-      bills.push({
+    const cardBills = await Promise.all(
+      cards.map(async (card) => ({
+        card,
+        bills: (await this.deps.cardService.bills(card.id)).bills,
+      })),
+    );
+    const billsOf = (m: string): ISummaryBill[] =>
+      cardBills.flatMap(({ card, bills }) =>
+        bills
+          .filter((bill) => bill.month === m)
+          .map((bill) => ({
+            cardId: card.id,
+            cardName: card.name,
+            dueDate: bill.dueDate,
+            state: bill.state,
+            totalCents: bill.totalCents,
+            paidCents: bill.paidCents,
+            expectedCount: bill.expectedCount,
+          })),
+      );
+    const openBills = cardBills.flatMap(({ card, bills }) =>
+      owedBills(bills).map(({ bill, remainingCents }) => ({
         cardId: card.id,
         cardName: card.name,
+        month: bill.month,
         dueDate: bill.dueDate,
-        state: bill.state,
-        totalCents: bill.totalCents,
-        paidCents: bill.paidCents,
-        expectedCount: bill.expectedCount,
-      });
-    }
+        remainingCents,
+      })),
+    );
 
     const othersByMovement = new Map<string, number>();
     for (const entry of shares.entries) {
@@ -64,33 +136,128 @@ export class MonthSummaryService {
         (othersByMovement.get(entry.movementId) ?? 0) + entry.amountCents,
       );
     }
+    const summaryMovements = movements.map((m) => {
+      const annotation = m.annotation ?? defaultAnnotation(m.amountCents);
+      return {
+        id: m.id,
+        accountId: m.accountId,
+        date: m.date,
+        amountCents: m.amountCents,
+        classification: annotation.classification,
+        categoryId: annotation.categoryId,
+      };
+    });
+    const activePeople = people.filter((p) => !p.archived);
+    const outstandingCents = activePeople.reduce(
+      (total, p) => total + Math.max(0, p.balance.outstandingCents),
+      0,
+    );
+    const base: Omit<IMonthSummaryInput, 'month' | 'bills' | 'occurrences' | 'loansExpectedCents'> =
+      {
+        today,
+        startDate: shares.startDate,
+        cardIds: new Set(accounts.filter((a) => a.type === 'CREDIT').map((a) => a.id)),
+        movements: summaryMovements,
+        othersByMovement,
+        shareEntries: shares.entries,
+        repayments: shares.repayments,
+        outstandingCents,
+        categories,
+      };
 
-    return buildMonthSummary({
+    const summary = buildMonthSummary({
+      ...base,
+      month: target,
+      bills: billsOf(target),
+      occurrences,
+      loansExpectedCents: expectedLoanInflow(loans, target),
+    });
+    // Os meses de antes só mostram o realizado: o previsto não entra.
+    const trend = Array.from({ length: TREND_MONTHS }, (_, i) =>
+      addMonthsToMonth(target, i - TREND_MONTHS + 1),
+    ).map((m) =>
+      m === target
+        ? summary
+        : buildMonthSummary({
+            ...base,
+            month: m,
+            bills: billsOf(m),
+            occurrences: [],
+            loansExpectedCents: 0,
+          }),
+    );
+    const previous = trend.at(-2)!;
+
+    const pace = buildSpendingPace({
       month: target,
       today,
       startDate: shares.startDate,
-      cardIds: new Set(accounts.filter((a) => a.type === 'CREDIT').map((a) => a.id)),
-      movements: movements.map((m) => {
-        const annotation = m.annotation ?? defaultAnnotation(m.amountCents);
-        return {
-          id: m.id,
-          accountId: m.accountId,
-          date: m.date,
-          amountCents: m.amountCents,
-          classification: annotation.classification,
-          categoryId: annotation.categoryId,
-        };
-      }),
+      movements: summaryMovements,
       othersByMovement,
-      bills,
-      shareEntries: shares.entries,
-      repayments: shares.repayments,
-      outstandingCents: people
-        .filter((p) => !p.archived)
-        .reduce((sum, p) => sum + Math.max(0, p.balance.outstandingCents), 0),
-      occurrences,
-      categories,
-      loansExpectedCents: expectedLoanInflow(loans, target),
     });
+
+    const personName = new Map(people.map((p) => [p.id, p.name]));
+    const loanInstallments = loans
+      .filter(({ loan }) => loan.status === 'ACTIVE')
+      .flatMap(({ loan, payments }) =>
+        allocateReceived(
+          buildLoanSchedule(loan),
+          payments.reduce((total, p) => total + p.amountCents, 0),
+          today,
+        ).map((installment) => ({
+          loanId: loan.id,
+          personName: personName.get(loan.personId) ?? 'alguém',
+          dueDate: installment.dueDate,
+          remainingCents: installment.amountCents - installment.paidCents,
+        })),
+      );
+    const activeLoans = loanViews.filter((l) => l.status === 'ACTIVE');
+
+    return {
+      ...summary,
+      previous: {
+        month: previous.month,
+        leftoverRealizedCents: previous.leftover.realizedCents,
+        myExpenseCents: previous.myExpense.myCents,
+        categories: previous.categories.items.map(({ categoryId, cents }) => ({
+          categoryId,
+          cents,
+        })),
+      },
+      trend: trend.map((s) => ({
+        month: s.month,
+        incomeCents: s.income.receivedCents,
+        myExpenseCents: s.myExpense.myCents,
+        leftoverCents: s.leftover.realizedCents,
+      })),
+      pace,
+      wealth: buildWealth({
+        accounts,
+        movements,
+        cardsOwedCents: openBills.reduce((total, b) => total + b.remainingCents, 0),
+        loansCents: activeLoans.reduce((total, l) => total + l.progress.remainingCents, 0),
+        peopleCents: outstandingCents,
+      }),
+      upcoming: buildUpcoming({
+        today,
+        bills: openBills,
+        occurrences: upcomingOccurrences,
+        loanInstallments,
+        people: activePeople.map((p) => ({
+          personId: p.id,
+          name: p.name,
+          outstandingCents: p.balance.outstandingCents,
+          entries: shares.entries.filter((e) => e.personId === p.id),
+        })),
+      }),
+      insights: buildInsights({
+        month: target,
+        today,
+        pace,
+        projectedLeftoverCents: summary.leftover.projectedCents,
+        bills: openBills,
+        loansOverdueCents: activeLoans.reduce((total, l) => total + l.progress.overdueCents, 0),
+      }),
+    };
   }
 }

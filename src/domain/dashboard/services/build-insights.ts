@@ -1,0 +1,135 @@
+import { formatBrl } from '@shared/money/format-brl';
+import { daysBetween, monthOf } from '@shared/time/civil-date';
+import { type ISpendingPace } from './build-spending-pace';
+
+export type IInsightTone = 'POSITIVE' | 'ATTENTION' | 'NEGATIVE';
+
+export interface IInsight {
+  readonly code:
+    | 'PACE_BELOW'
+    | 'PACE_ABOVE'
+    | 'BILL_DUE_SOON'
+    | 'BILL_OVERDUE'
+    | 'LEFTOVER_NEGATIVE'
+    | 'LEFTOVER_POSITIVE'
+    | 'LOANS_OVERDUE';
+  readonly tone: IInsightTone;
+  readonly text: string;
+}
+
+export interface IInsightsInput {
+  readonly month: string;
+  readonly today: string;
+  readonly pace: ISpendingPace;
+  readonly projectedLeftoverCents: number;
+  /** As faturas com algo a pagar, de qualquer mês. */
+  readonly bills: readonly {
+    readonly cardName: string;
+    readonly dueDate: string;
+    readonly remainingCents: number;
+  }[];
+  readonly loansOverdueCents: number;
+}
+
+/** O ritmo só vira frase a partir deste dia: antes, um gasto grande sozinho distorce. */
+export const PACE_MIN_DAY = 5;
+/** A diferença mínima, em fração da média, para o ritmo virar frase. */
+export const PACE_THRESHOLD = 0.1;
+/** Acima disso, gastar mais que a média deixa de ser atenção e vira alerta. */
+export const PACE_ALERT = 0.3;
+/** A fatura entra no aviso quando vence em até estes dias. */
+export const BILL_SOON_DAYS = 3;
+/** Quantas frases, no máximo. */
+export const MAX_INSIGHTS = 4;
+
+const TONE_ORDER: Readonly<Record<IInsightTone, number>> = {
+  NEGATIVE: 0,
+  ATTENTION: 1,
+  POSITIVE: 2,
+};
+
+function whenDue(days: number): string {
+  if (days === 0) return 'vence hoje';
+  if (days === 1) return 'vence amanhã';
+  return `vence em ${days} dias`;
+}
+
+/**
+ * Frases curtas sobre o mês de hoje: o ritmo de gasto, as faturas perto de
+ * vencer ou vencidas, a sobra projetada e as parcelas de empréstimo
+ * atrasadas. Num mês que não é o atual, nada: o retorno é sobre o agora.
+ */
+export function buildInsights(input: IInsightsInput): readonly IInsight[] {
+  if (monthOf(input.today) !== input.month) return [];
+  const insights: IInsight[] = [];
+
+  const { pace } = input;
+  if (
+    pace.today !== null &&
+    pace.today >= PACE_MIN_DAY &&
+    pace.baseMonths > 0 &&
+    pace.averageToDateCents > 0
+  ) {
+    const ratio = pace.spentCents / pace.averageToDateCents - 1;
+    const percent = Math.round(Math.abs(ratio) * 100);
+    if (ratio <= -PACE_THRESHOLD) {
+      insights.push({
+        code: 'PACE_BELOW',
+        tone: 'POSITIVE',
+        text: `você está gastando ${percent}% menos que o normal para esta altura do mês`,
+      });
+    } else if (ratio >= PACE_THRESHOLD) {
+      insights.push({
+        code: 'PACE_ABOVE',
+        tone: ratio >= PACE_ALERT ? 'NEGATIVE' : 'ATTENTION',
+        text: `você está gastando ${percent}% mais que o normal para esta altura do mês`,
+      });
+    }
+  }
+
+  for (const bill of input.bills) {
+    if (bill.remainingCents <= 0) continue;
+    const days = daysBetween(input.today, bill.dueDate);
+    if (days < 0) {
+      insights.push({
+        code: 'BILL_OVERDUE',
+        tone: 'NEGATIVE',
+        text: `a fatura ${bill.cardName} venceu e ainda falta ${formatBrl(bill.remainingCents)}`,
+      });
+    } else if (days <= BILL_SOON_DAYS) {
+      insights.push({
+        code: 'BILL_DUE_SOON',
+        tone: 'ATTENTION',
+        text: `a fatura ${bill.cardName} ${whenDue(days)} e falta ${formatBrl(bill.remainingCents)}`,
+      });
+    }
+  }
+
+  if (input.loansOverdueCents > 0) {
+    insights.push({
+      code: 'LOANS_OVERDUE',
+      tone: 'ATTENTION',
+      text: `há ${formatBrl(input.loansOverdueCents)} de parcelas de empréstimo em atraso`,
+    });
+  }
+
+  if (input.projectedLeftoverCents < 0) {
+    insights.push({
+      code: 'LEFTOVER_NEGATIVE',
+      tone: 'NEGATIVE',
+      text: `pelo que está previsto, o mês fecha ${formatBrl(-input.projectedLeftoverCents)} no vermelho`,
+    });
+  } else if (input.projectedLeftoverCents > 0) {
+    insights.push({
+      code: 'LEFTOVER_POSITIVE',
+      tone: 'POSITIVE',
+      text: `pelo que está previsto, sobram ${formatBrl(input.projectedLeftoverCents)} no fim do mês`,
+    });
+  }
+
+  return insights
+    .map((insight, index) => ({ insight, index }))
+    .sort((a, b) => TONE_ORDER[a.insight.tone] - TONE_ORDER[b.insight.tone] || a.index - b.index)
+    .slice(0, MAX_INSIGHTS)
+    .map(({ insight }) => insight);
+}
