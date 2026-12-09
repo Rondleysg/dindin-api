@@ -71,6 +71,12 @@ export interface IMonthSummary {
   readonly income: {
     readonly receivedCents: number;
     readonly expectedCents: number;
+    /**
+     * As entradas do mês que ninguém classificou ainda. Não contam como
+     * receita nem na sobra: podem ser um rateio devolvido, um empréstimo…
+     */
+    readonly unclassifiedCents: number;
+    readonly unclassifiedCount: number;
     readonly axis: 'CASH_DATE';
   };
   /** O meu gasto de verdade: gastos − estornos − a parte dos outros. */
@@ -166,6 +172,9 @@ export function buildMonthSummary(input: IMonthSummaryInput): IMonthSummary {
   const incomeReceived = sum(
     movements.filter((m) => m.classification === 'INCOME').map((m) => m.amountCents),
   );
+  const unclassifiedIn = movements.filter(
+    (m) => m.classification === 'UNCLASSIFIED' && m.amountCents > 0,
+  );
 
   // Gasto conta positivo; estorno, negativo.
   const spending = movements.filter(
@@ -253,7 +262,13 @@ export function buildMonthSummary(input: IMonthSummaryInput): IMonthSummary {
     month,
     startDate,
     beforeStart: startDate !== null && monthEnd < startDate,
-    income: { receivedCents: incomeReceived, expectedCents: incomeExpected, axis: 'CASH_DATE' },
+    income: {
+      receivedCents: incomeReceived,
+      expectedCents: incomeExpected,
+      unclassifiedCents: sum(unclassifiedIn.map((m) => m.amountCents)),
+      unclassifiedCount: unclassifiedIn.length,
+      axis: 'CASH_DATE',
+    },
     myExpense: {
       totalCents: total,
       othersCents: others,
