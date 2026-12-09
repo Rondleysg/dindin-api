@@ -14,6 +14,7 @@ import { ConnectionModel } from '@infrastructure/database/models/m-connection';
 import { MovementModel } from '@infrastructure/database/models/m-movement';
 import { AccountModel } from '@infrastructure/database/models/m-account';
 import { InvestmentModel } from '@infrastructure/database/models/m-investment';
+import { InvestmentSnapshotModel } from '@infrastructure/database/models/m-investment-snapshot';
 import { type IProviderInvestment } from '@domain/open-finance/i-open-finance-provider';
 import { clearDatabase, startInMemoryMongo, stopInMemoryMongo } from './helpers/in-memory-mongo';
 import { createOwner } from './helpers/owner';
@@ -470,6 +471,14 @@ describe('conexões e sync', () => {
         currencyCode: 'BRL',
         dueDate: '2028-01-10',
         issuer: 'Banco',
+        rate: 120,
+        rateType: 'CDI',
+        fixedAnnualRate: null,
+        amountOriginal: 1_000,
+        amountProfit: null,
+        lastMonthRate: null,
+        lastTwelveMonthsRate: null,
+        purchaseDate: '2026-01-10',
         ...overrides,
       });
 
@@ -507,6 +516,63 @@ describe('conexões e sync', () => {
         expect(stored.map((i) => [i.providerInvestmentId, i.balanceCents])).toEqual([
           ['inv-1', 1_000],
         ]);
+      });
+
+      it('grava as aplicações, tira a foto do dia e confirma a aplicação do extrato', async () => {
+        const id = await connected();
+        const today = toCivilDate(new Date());
+        const applied = providerTransaction({ amount: -1_000, description: 'APLICACAO RDB' });
+        provider.upsertTransaction(applied);
+        provider.setInvestments(SANDBOX.itemId, [
+          investment({}),
+          investment({ id: 'inv-2', status: 'TOTAL_WITHDRAWAL', balance: 0 }),
+        ]);
+        provider.setInvestmentTransactions('inv-1', [
+          { id: 't-1', type: 'BUY', date: today, amount: 1_000, netAmount: null, charges: 0 },
+        ]);
+
+        await sync(id);
+        // A segunda no mesmo dia troca a foto, não cria outra.
+        provider.setInvestments(SANDBOX.itemId, [
+          investment({ balance: 1_000.7 }),
+          investment({ id: 'inv-2', status: 'TOTAL_WITHDRAWAL', balance: 0 }),
+        ]);
+        await sync(id);
+
+        const stored = await InvestmentModel.findOne({ providerInvestmentId: 'inv-1' }).lean();
+        expect(stored?.transactions).toEqual([
+          expect.objectContaining({ type: 'BUY', date: today, amountCents: 100_000 }),
+        ]);
+        const snapshots = await InvestmentSnapshotModel.find()
+          .sort({ providerInvestmentId: 1 })
+          .lean();
+        expect(snapshots.map((s) => [s.providerInvestmentId, s.date, s.balanceCents])).toEqual([
+          ['inv-1', today, 100_070],
+          ['inv-2', today, 0],
+        ]);
+        const movement = await MovementModel.findOne({ providerTransactionId: applied.id }).lean();
+        expect(movement?.annotation).toMatchObject({
+          classification: 'OWN_TRANSFER',
+          lowConfidence: false,
+        });
+
+        const response = await request(app).get('/api/investments').set('authorization', auth);
+        expect(response.status).toBe(200);
+        expect(response.body).toMatchObject({
+          totalCents: 100_070,
+          profitCents: 70,
+          profitKnown: 'ALL',
+          active: [expect.objectContaining({ name: 'CDB Banco', institution: expect.any(String) })],
+          closed: [expect.objectContaining({ name: 'CDB Banco', profitCents: null })],
+          evolution: [{ date: today, cents: 100_070 }],
+          yieldSince: null,
+          month: expect.objectContaining({ appliedCents: 100_000 }),
+        });
+      });
+
+      it('os investimentos exigem login', async () => {
+        const response = await request(app).get('/api/investments');
+        expect(response.status).toBe(401);
       });
 
       it('a Pluggy fora do ar nos investimentos não derruba o sync e fica o de antes', async () => {

@@ -420,7 +420,7 @@ A regra é a do Contaí, num usuário só e com datas civis (`src/domain/loan/`)
 - **O que se deve no cartão** é a última fatura fechada, se não foi quitada, mais a aberta. Fechadas mais antigas não contam: o que não foi pago passa para a seguinte.
 - **O patrimônio não tem histórico.** Refazer o saldo de meses atrás desfazendo os lançamentos não fecha com o saldo que os bancos mandam. Dinheiro que vai e volta sozinho de aplicação automática não aparece inteiro no extrato.
 
-### Investimentos (fase 3, adiada)
+### Investimentos
 
 `npm run pluggy:spike -- --investments --item <id> [--item <id>…]` lê, só com GET, o item, `/investments` e as transações de cada investimento, e grava em `.spike/<itemId>/investments.json`.
 
@@ -430,13 +430,22 @@ Em 08/12/2026, nos 4 itens do Meu Pluggy:
 - `amountProfit`, `lastMonthRate` e `lastTwelveMonthsRate` não vieram;
 - 11 das 12 aplicações e resgates já batiam com o extrato no mesmo dia e com o mesmo valor, como transferência entre contas próprias.
 
-A aba ficou para quando houver investimento ativo.
+O sync grava, por investimento, o saldo de agora, a taxa (`rate` com `rateType`: 120 e `CDI` é 120% do CDI), o valor aplicado (o banco manda 0 quando não sabe, e o Dindin grava nulo) e as aplicações e resgates de `/investments/{id}/transactions`. Imposto de renda, IOF e taxas do resgate viram um número só.
+
+- **Evolução**: a Pluggy só dá o saldo de agora. Cada sync grava uma foto por investimento por dia (`investment_snapshots`; outra no mesmo dia substitui). O resgatado entra com zero. No dia em que uma conexão não sincronizou, vale a última foto dela.
+- **Rendimento**:
+  - do investimento ativo: o que o banco informa, ou o saldo menos o aplicado;
+  - do período das fotos: a variação do saldo menos as aplicações e mais os resgates;
+  - do resgatado: o que voltou para a conta, já sem imposto, menos as aplicações. Sem a aplicação no histórico do banco, fica sem lucro.
+- **Extrato**: aplicação e resgate (pela categoria do banco ou pela descrição) só saem de "a revisar" quando o investimento confirma: mesmo valor (o resgate bruto ou o líquido) e até 1 dia de diferença.
+
+`GET /api/investments` devolve tudo isso de uma vez, com o eixo `NOW`.
 
 ### O MCP
 
 `POST /mcp` é um servidor MCP sem sessão (Streamable HTTP, SDK oficial v2: `@modelcontextprotocol/server` e `@modelcontextprotocol/node`). Cada requisição monta um `McpServer` com as tools que a chave pode usar (`src/application/mcp/`). As tools chamam os mesmos services das rotas, expostos pela factory em `services`.
 
-- **Leitura** (`read`): `get_month_summary`, `search_movements`, `get_review_queue`, `list_accounts`, `list_cards`, `get_bill`, `list_people`, `get_person`, `list_recurrences`, `get_loans_portfolio`, `get_loan`, `list_categories`, `list_rules`, e o prompt `revisar_o_mes`.
+- **Leitura** (`read`): `get_month_summary`, `search_movements`, `get_review_queue`, `list_accounts`, `list_cards`, `get_bill`, `list_people`, `get_person`, `list_recurrences`, `get_loans_portfolio`, `get_loan`, `get_investments`, `get_avoidable_costs`, `list_categories`, `list_rules`, e o prompt `revisar_o_mes`.
 - **Anotação** (`annotate`): `classify_movement`, `set_category`, `link_loan_repayment`, `create_rule` e `split_movement`. Cada uma grava `MCP_ANNOTATION` na auditoria.
 - **Resposta**: uma frase e o JSON no texto, e o mesmo JSON em `structuredContent`. `redactForMcp` tira os campos sensíveis em qualquer nível.
 - **Zod 4**: o SDK v2 lê os schemas pelo Standard Schema com JSON Schema, que só o Zod 4.2+ tem. O projeto inteiro subiu para o Zod 4.

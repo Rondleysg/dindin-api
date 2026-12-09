@@ -74,7 +74,7 @@ export function createDindinMcpServer(deps: IDindinMcpDeps): McpServer {
     {
       title: 'Resumo do mês',
       description:
-        'O resumo de um mês: receita, meu gasto, faturas, pessoas, empréstimos, sobra realizada e projetada, saldo do mês nas contas (o que entrou menos o que saiu, sem depender de classificação), categorias, ritmo de gasto, últimos 6 meses, patrimônio de agora, próximos 7 dias e frases de alerta. Sem `month`, o mês atual.',
+        'O resumo de um mês: receita, meu gasto, faturas, pessoas, empréstimos, sobra realizada e projetada, saldo do mês nas contas (o que entrou menos o que saiu, sem depender de classificação), categorias, ritmo de gasto, últimos 6 meses, patrimônio de agora, próximos 7 dias, custos evitáveis e frases de alerta. Sem `month`, o mês atual.',
       inputSchema: z.object({ month: month.optional() }),
       annotations: READ_ONLY,
     },
@@ -220,6 +220,44 @@ export function createDindinMcpServer(deps: IDindinMcpDeps): McpServer {
         }),
     );
   }
+
+  server.registerTool(
+    'get_avoidable_costs',
+    {
+      title: 'Custos evitáveis',
+      description:
+        'O que dava para evitar num mês e nos 12 meses até ele: juros e multa por atraso, IOF, tarifas do banco e apostas. Cada item traz o total do mês, quantos lançamentos e o total dos 12 meses. Sem `month`, o mês atual.',
+      inputSchema: z.object({ month: month.optional() }),
+      annotations: READ_ONLY,
+    },
+    ({ month: target }) =>
+      guarded(async () => {
+        const summary = await services.monthSummaryService.execute(target);
+        const costs = summary.avoidableCosts;
+        return ok(
+          `Custos evitáveis em ${summary.month}: ${formatBrl(costs.monthCents)} no mês, ${formatBrl(costs.periodCents)} desde ${costs.periodFrom}.`,
+          { month: summary.month, avoidableCosts: costs },
+        );
+      }),
+  );
+
+  server.registerTool(
+    'get_investments',
+    {
+      title: 'Investimentos',
+      description:
+        'Os investimentos lidos do banco: o saldo de agora, o aplicado e o rendimento de cada um, a taxa (ex.: 120% do CDI), o vencimento, a divisão por tipo e por banco, a evolução do saldo, as aplicações e resgates do mês, e os já resgatados com o lucro, o imposto e o IOF.',
+      annotations: READ_ONLY,
+    },
+    () =>
+      guarded(async () => {
+        const overview = await services.investmentService.overview();
+        return ok(
+          `Investido agora: ${formatBrl(overview.totalCents)} em ${overview.active.length} investimentos; ${overview.closed.length} já resgatados, com lucro de ${formatBrl(overview.realized.profitCents)}.`,
+          { ...overview },
+        );
+      }),
+  );
 
   server.registerTool(
     'get_bill',

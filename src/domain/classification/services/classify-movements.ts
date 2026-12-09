@@ -164,8 +164,39 @@ const low = (classification: IClassification): IDetection => ({
   linkedMovementId: null,
 });
 
+/**
+ * Uma aplicação ou resgate que o banco informou no investimento, do ponto de
+ * vista da conta: a aplicação sai (negativa), o resgate entra (positivo).
+ */
+export interface IInvestmentFlow {
+  readonly date: string;
+  readonly amountCents: number;
+}
+
+/** Até 1 dia de distância: alguns bancos lançam a aplicação no dia seguinte. */
+const INVESTMENT_FLOW_WINDOW_DAYS = 1;
+
+function investmentFlowMatcher(
+  flows: readonly IInvestmentFlow[],
+): (movement: IClassifiable) => boolean {
+  const keys = new Set<string>();
+  for (const flow of flows) {
+    for (
+      let offset = -INVESTMENT_FLOW_WINDOW_DAYS;
+      offset <= INVESTMENT_FLOW_WINDOW_DAYS;
+      offset++
+    ) {
+      keys.add(`${addDays(flow.date, offset)}|${flow.amountCents}`);
+    }
+  }
+  return (movement) => keys.has(`${movement.date}|${movement.amountCents}`);
+}
+
 /** O que dá para dizer de um movimento olhando só para ele. */
-function detectFromFacts(movement: IClassifiable): IDetection | null {
+function detectFromFacts(
+  movement: IClassifiable,
+  isInvestmentFlow: (movement: IClassifiable) => boolean,
+): IDetection | null {
   const { accountType, amountCents, method, operationType } = movement;
   if (accountType === 'CREDIT') {
     if (amountCents <= 0) return null;
@@ -194,7 +225,8 @@ function detectFromFacts(movement: IClassifiable): IDetection | null {
   }
   if (amountCents > 0 && method === 'REFUND') return high('REFUND');
   if (isInvestmentMove(category) || INVESTMENT_HINT.test(normalizeText(movement.description))) {
-    return low('OWN_TRANSFER');
+    // O investimento confirma: mesmo valor, mesmo dia (ou o seguinte).
+    return isInvestmentFlow(movement) ? high('OWN_TRANSFER') : low('OWN_TRANSFER');
   }
   return null;
 }
@@ -270,7 +302,8 @@ function scaleShares(shares: readonly IShare[] | null, amountCents: number): ISh
  * Precedência da classificação, da mais forte para a mais fraca:
  * 1. a minha correção manual;
  * 2. a detecção pelos fatos (`PAGAMENTO_FATURA` no cartão, resgate de
- *    aplicação, folha de pagamento);
+ *    aplicação, folha de pagamento). Aplicação e resgate só dispensam a
+ *    revisão quando o investimento confirma ({@link IInvestmentFlow});
  * 2b. a parcela de empréstimo: entrada de quem tem empréstimo ativo comigo,
  *    perto do valor da parcela. Valor exato de um empréstimo só dispensa a
  *    revisão; o resto entra em "a revisar";
@@ -297,7 +330,9 @@ export function classifyMovements(
   recurrences: readonly IRecurrence[] = [],
   loans: readonly ILoanCandidate[] = [],
   categoryOf: ICategoryResolver = () => null,
+  investmentFlows: readonly IInvestmentFlow[] = [],
 ): Map<string, IAnnotation> {
+  const isInvestmentFlow = investmentFlowMatcher(investmentFlows);
   const rules = [...rulesInput].sort(
     (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id),
   );
@@ -308,7 +343,7 @@ export function classifyMovements(
   const suggestedLoans = new Map<string, ILoanMatch>();
   for (const movement of movements) {
     if (movement.manualClassification) continue;
-    const fact = detectFromFacts(movement);
+    const fact = detectFromFacts(movement, isInvestmentFlow);
     if (fact) facts.set(movement.id, fact);
     if (fact && !fact.lowConfidence) continue;
     const loan = matchLoan(movement, loans, { byAmount: true });

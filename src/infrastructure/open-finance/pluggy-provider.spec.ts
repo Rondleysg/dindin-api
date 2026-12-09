@@ -412,6 +412,10 @@ describe('PluggyProvider', () => {
                     currencyCode: 'BRL',
                     dueDate: '2028-01-10T00:00:00.000Z',
                     issuer: 'Banco',
+                    rate: 120,
+                    rateType: 'CDI',
+                    amountOriginal: 1000,
+                    purchaseDate: '2026-11-03T03:00:00.000Z',
                     issuerCNPJ: '00000000000000',
                     number: '123',
                     owner: 'Fulano',
@@ -441,6 +445,14 @@ describe('PluggyProvider', () => {
           currencyCode: 'BRL',
           dueDate: '2028-01-10',
           issuer: 'Banco',
+          rate: 120,
+          rateType: 'CDI',
+          fixedAnnualRate: null,
+          amountOriginal: 1000,
+          amountProfit: null,
+          lastMonthRate: null,
+          lastTwelveMonthsRate: null,
+          purchaseDate: '2026-11-03',
         },
         {
           id: 'inv-2',
@@ -452,8 +464,64 @@ describe('PluggyProvider', () => {
           currencyCode: 'BRL',
           dueDate: null,
           issuer: null,
+          rate: null,
+          rateType: null,
+          fixedAnnualRate: null,
+          amountOriginal: null,
+          amountProfit: null,
+          lastMonthRate: null,
+          lastTwelveMonthsRate: null,
+          purchaseDate: null,
         },
       ]);
+    });
+  });
+
+  describe('listInvestmentTransactions', () => {
+    it('segue as páginas e soma imposto, IOF e taxas do resgate', async () => {
+      const fake = fakePluggy({
+        '/investments/inv-1/transactions': (call) =>
+          call.path.includes('page=1')
+            ? json(200, {
+                results: [
+                  {
+                    id: 't-1',
+                    type: 'SELL',
+                    date: '2026-11-07T00:00:00.000Z',
+                    amount: 1002.44,
+                    netAmount: 1000.27,
+                    quantity: 100000,
+                    brokerageNumber: '123',
+                    expenses: { incomeTax: 0.08, iof: 2.09, custodyFee: null },
+                  },
+                ],
+                totalPages: 2,
+              })
+            : json(200, {
+                results: [{ id: 't-2', type: 'BUY', date: '2026-11-03', amount: 1000 }],
+                totalPages: 2,
+              }),
+      });
+
+      const transactions = await provider(fake).listInvestmentTransactions('inv-1');
+
+      expect(transactions).toEqual([
+        {
+          id: 't-1',
+          type: 'SELL',
+          date: '2026-11-07',
+          amount: 1002.44,
+          netAmount: 1000.27,
+          charges: expect.closeTo(2.17, 5) as number,
+        },
+        { id: 't-2', type: 'BUY', date: '2026-11-03', amount: 1000, netAmount: null, charges: 0 },
+      ]);
+    });
+
+    it('investimento que sumiu entre a lista e a leitura não tem movimentação', async () => {
+      const fake = fakePluggy({ '/investments/inv-1/transactions': () => json(404, {}) });
+
+      await expect(provider(fake).listInvestmentTransactions('inv-1')).resolves.toEqual([]);
     });
   });
 

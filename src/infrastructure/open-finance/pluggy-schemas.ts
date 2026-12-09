@@ -3,6 +3,7 @@ import {
   type IProviderAccount,
   type IProviderBill,
   type IProviderInvestment,
+  type IProviderInvestmentTransaction,
   type IProviderItem,
   type IProviderTransaction,
 } from '@domain/open-finance/i-open-finance-provider';
@@ -134,7 +135,50 @@ const investmentSchema = z.object({
   currencyCode: z.string().nullish(),
   dueDate: civilDateText.nullish(),
   issuer: z.string().nullish(),
+  rate: z.number().nullish(),
+  rateType: z.string().nullish(),
+  fixedAnnualRate: z.number().nullish(),
+  amountOriginal: z.number().nullish(),
+  amountProfit: z.number().nullish(),
+  lastMonthRate: z.number().nullish(),
+  lastTwelveMonthsRate: z.number().nullish(),
+  purchaseDate: civilDateText.nullish(),
 });
+
+/** Os encargos de um resgate; só a soma interessa. */
+const investmentExpensesSchema = z.record(z.string(), z.number().nullish());
+
+const investmentTransactionSchema = z.object({
+  id: text,
+  type: text,
+  date: civilDateText,
+  amount: z.number(),
+  netAmount: z.number().nullish(),
+  expenses: investmentExpensesSchema.nullish(),
+});
+
+/** `GET /investments/{id}/transactions`: paginado por `page`, até `totalPages`. */
+export const investmentTransactionsPageSchema = z.object({
+  results: z.array(investmentTransactionSchema),
+  totalPages: z.number().int().nullish(),
+});
+
+export function toProviderInvestmentTransaction(
+  transaction: z.infer<typeof investmentTransactionSchema>,
+): IProviderInvestmentTransaction {
+  const charges = Object.values(transaction.expenses ?? {}).reduce<number>(
+    (sum, value) => sum + (value ?? 0),
+    0,
+  );
+  return {
+    id: transaction.id,
+    type: transaction.type,
+    date: transaction.date,
+    amount: transaction.amount,
+    netAmount: transaction.netAmount ?? null,
+    charges,
+  };
+}
 
 /** `GET /investments?itemId=`: paginado por `page`, até `totalPages`. */
 export const investmentsPageSchema = z.object({
@@ -155,6 +199,14 @@ export function toProviderInvestment(
     currencyCode: investment.currencyCode ?? 'BRL',
     dueDate: investment.dueDate ?? null,
     issuer: investment.issuer?.trim() || null,
+    rate: investment.rate ?? null,
+    rateType: investment.rateType?.trim() || null,
+    fixedAnnualRate: investment.fixedAnnualRate ?? null,
+    amountOriginal: investment.amountOriginal ?? null,
+    amountProfit: investment.amountProfit ?? null,
+    lastMonthRate: investment.lastMonthRate ?? null,
+    lastTwelveMonthsRate: investment.lastTwelveMonthsRate ?? null,
+    purchaseDate: investment.purchaseDate ?? null,
   };
 }
 

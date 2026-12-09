@@ -23,6 +23,8 @@ import { CardController } from '@application/controllers/card-controller';
 import { PersonController } from '@application/controllers/person-controller';
 import { RecurrenceController } from '@application/controllers/recurrence-controller';
 import { DashboardController } from '@application/controllers/dashboard-controller';
+import { InvestmentController } from '@application/controllers/investment-controller';
+import { InvestmentService } from '@domain/investment/services/investment-service';
 import { LoanController } from '@application/controllers/loan-controller';
 import { LoanService } from '@domain/loan/services/loan-service';
 import { LoanRepository } from '@infrastructure/database/repositories/loan-repository';
@@ -80,6 +82,7 @@ export interface IDindinServices {
   readonly loanService: LoanService;
   readonly categoryService: CategoryService;
   readonly ruleService: RuleService;
+  readonly investmentService: InvestmentService;
 }
 
 /**
@@ -122,6 +125,7 @@ export function createOpenFinanceModule(deps: {
     loanRepository,
     personRepository,
     categoryRepository,
+    investmentRepository,
   });
   const loanService = new LoanService({
     loanRepository,
@@ -186,6 +190,11 @@ export function createOpenFinanceModule(deps: {
   });
   const categoryService = new CategoryService({ categoryRepository });
   const ruleService = new RuleService({ ruleRepository, reclassifyService });
+  const investmentService = new InvestmentService({
+    investmentRepository,
+    connectionRepository,
+    accountRepository,
+  });
   const monthSummaryService = new MonthSummaryService({
     movementRepository,
     accountRepository,
@@ -247,6 +256,7 @@ export function createOpenFinanceModule(deps: {
       authMiddleware,
     }),
     new LoanController({ loanService, authMiddleware }),
+    new InvestmentController({ investmentService, authMiddleware }),
   ];
 
   return {
@@ -263,6 +273,7 @@ export function createOpenFinanceModule(deps: {
       loanService,
       categoryService,
       ruleService,
+      investmentService,
     },
     syncAllConnectionsService: new SyncAllConnectionsService({
       connectionRepository,

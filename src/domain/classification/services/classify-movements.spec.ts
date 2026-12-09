@@ -746,6 +746,36 @@ describe('classifyMovements', () => {
       });
     });
 
+    it('aplicação e resgate que o investimento confirma não ficam a revisar', () => {
+      const applied = movement({ amountCents: -100_000, description: 'APLICACAO RDB' });
+      // O banco lançou o resgate no dia seguinte ao do investimento.
+      const redeemed = movement({
+        amountCents: 100_027,
+        date: '2026-11-15',
+        description: 'RESGATE RDB',
+      });
+      // Mesmo valor, mas a dois dias: fica a revisar.
+      const far = movement({ amountCents: -100_000, date: '2026-11-20', description: 'APLICACAO' });
+      // Mesmo valor e dia, mas sem pista de aplicação: o investimento sozinho não diz nada.
+      const pix = movement({ amountCents: -100_000 });
+
+      const result = classifyMovements([applied, redeemed, far, pix], [], [], [], () => null, [
+        { date: '2026-11-10', amountCents: -100_000 },
+        { date: '2026-11-14', amountCents: 100_027 },
+        { date: '2026-11-18', amountCents: -100_000 },
+      ]);
+
+      for (const m of [applied, redeemed]) {
+        expect(result.get(m.id)).toMatchObject({
+          classification: 'OWN_TRANSFER',
+          classificationSource: 'DETECTION',
+          lowConfidence: false,
+        });
+      }
+      expect(result.get(far.id)).toMatchObject({ lowConfidence: true });
+      expect(result.get(pix.id)).toMatchObject({ classification: 'EXPENSE' });
+    });
+
     it('o gasto ganha a categoria do banco, se o tipo combina', () => {
       const lunch = movement({ providerCategoryId: '11010000' });
       // Um estorno no cartão também é da categoria de gasto.
