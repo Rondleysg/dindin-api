@@ -20,6 +20,7 @@ import { buildWealth, type IWealth } from './build-wealth';
 import { buildUpcoming, UPCOMING_DAYS, type IUpcoming } from './build-upcoming';
 import { buildInsights, type IInsight } from './build-insights';
 import { owedBills } from './owed-bills';
+import { type IIncomeSuggestion, suggestIncome } from '@domain/recurrence/services/suggest-income';
 
 /** Quantos meses a tendência mostra, contando o mês escolhido. */
 export const TREND_MONTHS = 6;
@@ -48,6 +49,8 @@ export interface IDashboard extends IMonthSummary {
   readonly wealth: IWealth;
   readonly upcoming: IUpcoming;
   readonly insights: readonly IInsight[];
+  /** Agora: entradas sem classificação que voltam todo mês e parecem receita. */
+  readonly incomeSuggestions: readonly IIncomeSuggestion[];
 }
 
 export interface IMonthSummaryDeps {
@@ -81,6 +84,7 @@ export class MonthSummaryService {
       upcomingOccurrences,
       loans,
       loanViews,
+      recurrences,
     ] = await Promise.all([
       this.deps.movementRepository.listActive(),
       this.deps.accountRepository.listAll(),
@@ -96,6 +100,7 @@ export class MonthSummaryService {
       ).then((lists) => lists.flat()),
       this.deps.loanService.withPayments(),
       this.deps.loanService.list(),
+      this.deps.recurrenceService.list(),
     ]);
 
     const cardBills = await Promise.all(
@@ -215,6 +220,7 @@ export class MonthSummaryService {
         })),
       );
     const activeLoans = loanViews.filter((l) => l.status === 'ACTIVE');
+    const accountType = new Map(accounts.map((a) => [a.id, a.type]));
 
     return {
       ...summary,
@@ -265,6 +271,19 @@ export class MonthSummaryService {
           count: summary.income.unclassifiedCount,
         },
       }),
+      incomeSuggestions: suggestIncome(
+        movements.map((m, index) => ({
+          accountId: m.accountId,
+          accountType: accountType.get(m.accountId) ?? 'BANK',
+          date: m.date,
+          amountCents: m.amountCents,
+          description: m.description,
+          counterpartyName: m.counterpartyName,
+          classification: summaryMovements[index]!.classification,
+        })),
+        recurrences,
+        today,
+      ),
     };
   }
 }
