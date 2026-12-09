@@ -42,7 +42,7 @@ O Dindin tem duas partes, e você precisa das duas:
 | **recorrentes**   | Assinaturas e receitas fixas, como o salário. O Dindin reconhece cada cobrança no extrato e avisa a que atrasou ou não veio                  |
 | **categorias**    | As suas categorias de gasto e de receita, e as regras que classificam sozinhas                                                               |
 | **conexões**      | Os bancos conectados, com contas e saldos. Também dá para criar contas manuais, como dinheiro em espécie ou vale-refeição                    |
-| **configurações** | Baixar todos os seus dados, ver os acessos recentes à sua conta e apagar tudo                                                                |
+| **configurações** | Criar chaves para um assistente, baixar todos os seus dados, ver os acessos recentes à sua conta e apagar tudo                               |
 
 ## Antes de começar
 
@@ -155,6 +155,39 @@ da275690-cb5e-454f-ac6d-42f51616121e
 - **Empréstimos.** Cadastre o empréstimo com a pessoa, o valor e a parcela. Quando o Pix dela cai no extrato com o valor da parcela, o Dindin liga sozinho; com um valor diferente, a parcela vai para "a revisar". Se o nome no Pix não for o nome que você deu à pessoa, preencha "como aparece no extrato" no empréstimo.
 - **Backup.** Quase tudo pode ser lido de novo do banco, mas as suas anotações, pessoas e regras só existem no Dindin. [Como fazer backup](BACKUP.md).
 - **Sempre ligado.** Para o Dindin atualizar mesmo com o seu computador desligado, rode-o num mini PC ou num servidor. [Como instalar num servidor](DEPLOY.md).
+
+## Usar com um assistente
+
+O Dindin tem um servidor MCP, que deixa um assistente como o Claude consultar os seus dados. Com permissão para anotar, ele também classifica, põe categoria, divide gastos e cria regras. Nada que ele faz apaga dado, e ele não fala com a Pluggy.
+
+1. Em **configurações → assistentes (MCP)**, crie uma chave com um nome e escolha **só ler** ou **ler e anotar**. A chave aparece uma vez só.
+2. No Claude Code, rode o comando que a tela mostra:
+
+   ```bash
+   claude mcp add --transport http dindin http://localhost:3334/mcp --header "Authorization: Bearer ddn_…"
+   ```
+
+3. No Claude Desktop, use o [`mcp-remote`](https://www.npmjs.com/package/mcp-remote) no `claude_desktop_config.json`:
+
+   ```json
+   {
+     "mcpServers": {
+       "dindin": {
+         "command": "npx",
+         "args": [
+           "mcp-remote",
+           "http://localhost:3334/mcp",
+           "--header",
+           "Authorization: Bearer ddn_…"
+         ]
+       }
+     }
+   }
+   ```
+
+Peça, por exemplo, "revise o meu mês no Dindin" (há um prompt pronto, `revisar_o_mes`) ou "quanto eu gastei com mercado em novembro?".
+
+> **Privacidade.** O que o assistente lê vai para a empresa que o oferece. Crie uma chave por assistente e revogue em configurações a que não usar mais. Cada anotação feita por um assistente aparece nos acessos, com o nome da chave.
 
 ## Privacidade e segurança
 

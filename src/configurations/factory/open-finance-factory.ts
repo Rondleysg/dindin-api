@@ -67,6 +67,20 @@ export function createDefaultOpenFinanceProvider(): IOpenFinanceProvider {
   return new FakeOpenFinanceProvider(fixture ? [fixture] : []);
 }
 
+export interface IDindinServices {
+  readonly monthSummaryService: MonthSummaryService;
+  readonly listMovementsService: ListMovementsService;
+  readonly annotateMovementService: AnnotateMovementService;
+  readonly splitService: SplitService;
+  readonly accountService: AccountService;
+  readonly cardService: CardService;
+  readonly personService: PersonService;
+  readonly recurrenceService: RecurrenceService;
+  readonly loanService: LoanService;
+  readonly categoryService: CategoryService;
+  readonly ruleService: RuleService;
+}
+
 /**
  * Conexões, contas, extrato, classificação, cartões, faturas, pessoas,
  * recorrências e o resumo do mês: os módulos que dividem os mesmos
@@ -74,6 +88,8 @@ export function createDefaultOpenFinanceProvider(): IOpenFinanceProvider {
  */
 export interface IOpenFinanceModule {
   readonly controllers: readonly IController[];
+  /** Os mesmos services das rotas, para o MCP chamar sem duplicar regra. */
+  readonly services: IDindinServices;
   /** Uma rodada do job de sync: o `main` a agenda. */
   readonly syncAllConnectionsService: SyncAllConnectionsService;
 }
@@ -148,6 +164,34 @@ export function createOpenFinanceModule(deps: {
     cardService,
   });
 
+  const listMovementsService = new ListMovementsService({ movementRepository, cardService });
+  const annotateMovementService = new AnnotateMovementService({
+    movementRepository,
+    categoryRepository,
+    ruleRepository,
+    personRepository,
+    loanRepository,
+    reclassifyService,
+  });
+  const splitService = new SplitService({
+    movementRepository,
+    accountRepository,
+    personRepository,
+    purchaseSplitRepository,
+    cardService,
+  });
+  const categoryService = new CategoryService({ categoryRepository });
+  const ruleService = new RuleService({ ruleRepository, reclassifyService });
+  const monthSummaryService = new MonthSummaryService({
+    movementRepository,
+    accountRepository,
+    categoryRepository,
+    cardService,
+    personService,
+    recurrenceService,
+    loanService,
+  });
+
   const controllers: readonly IController[] = [
     new ConnectionController({
       createConnectionService: new CreateConnectionService({
@@ -165,15 +209,8 @@ export function createOpenFinanceModule(deps: {
       authMiddleware,
     }),
     new MovementController({
-      listMovementsService: new ListMovementsService({ movementRepository, cardService }),
-      annotateMovementService: new AnnotateMovementService({
-        movementRepository,
-        categoryRepository,
-        ruleRepository,
-        personRepository,
-        loanRepository,
-        reclassifyService,
-      }),
+      listMovementsService,
+      annotateMovementService,
       manualMovementService: new ManualMovementService({
         movementRepository,
         accountRepository,
@@ -185,37 +222,23 @@ export function createOpenFinanceModule(deps: {
       authMiddleware,
     }),
     new CategoryController({
-      categoryService: new CategoryService({ categoryRepository }),
+      categoryService,
       authMiddleware,
     }),
     new RuleController({
-      ruleService: new RuleService({ ruleRepository, reclassifyService }),
+      ruleService,
       authMiddleware,
     }),
     new CardController({ cardService, authMiddleware }),
     new PersonController({
       personService,
-      splitService: new SplitService({
-        movementRepository,
-        accountRepository,
-        personRepository,
-        purchaseSplitRepository,
-        cardService,
-      }),
+      splitService,
       settingsService: new SettingsService({ settingsRepository }),
       authMiddleware,
     }),
     new RecurrenceController({ recurrenceService, authMiddleware }),
     new DashboardController({
-      monthSummaryService: new MonthSummaryService({
-        movementRepository,
-        accountRepository,
-        categoryRepository,
-        cardService,
-        personService,
-        recurrenceService,
-        loanService,
-      }),
+      monthSummaryService,
       authMiddleware,
     }),
     new LoanController({ loanService, authMiddleware }),
@@ -223,6 +246,19 @@ export function createOpenFinanceModule(deps: {
 
   return {
     controllers,
+    services: {
+      monthSummaryService,
+      listMovementsService,
+      annotateMovementService,
+      splitService,
+      accountService,
+      cardService,
+      personService,
+      recurrenceService,
+      loanService,
+      categoryService,
+      ruleService,
+    },
     syncAllConnectionsService: new SyncAllConnectionsService({
       connectionRepository,
       syncConnectionService,

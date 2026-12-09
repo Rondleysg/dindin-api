@@ -20,6 +20,11 @@ import {
 } from '@configurations/factory/open-finance-factory';
 import { createAccountDataModule } from '@configurations/factory/account-data-factory';
 import { env, isProduction } from '@configurations/env/env';
+import { ApiTokenController } from '@application/controllers/api-token-controller';
+import { mountMcp } from '@application/mcp/mcp-route';
+import { ApiTokenService } from '@domain/api-token/services/api-token-service';
+import { ApiTokenRepository } from '@infrastructure/database/repositories/api-token-repository';
+import { AuditRepository } from '@infrastructure/database/repositories/audit-repository';
 import { type IOpenFinanceProvider } from '@domain/open-finance/i-open-finance-provider';
 import { type SyncAllConnectionsService } from '@domain/connection/services/sync-all-connections-service';
 
@@ -89,10 +94,17 @@ export function createApplication(options: ICreateAppOptions = {}): IApplication
   const provider = options.openFinanceProvider ?? createDefaultOpenFinanceProvider();
   const openFinance = createOpenFinanceModule({ provider, authMiddleware: auth.authMiddleware });
 
+  const auditRepository = new AuditRepository();
+  const apiTokenService = new ApiTokenService({
+    apiTokenRepository: new ApiTokenRepository(),
+    auditRepository,
+  });
+
   const controllers: readonly IController[] = [
     new HealthController(options.health ?? { isDatabaseReady }),
     auth.controller,
     ...openFinance.controllers,
+    new ApiTokenController({ apiTokenService, authMiddleware: auth.authMiddleware }),
     createAccountDataModule({
       provider,
       authMiddleware: auth.authMiddleware,
@@ -106,6 +118,7 @@ export function createApplication(options: ICreateAppOptions = {}): IApplication
     controller.initRoutes(apiRouter);
   }
   app.use('/api', apiRouter);
+  mountMcp(app, { apiTokenService, auditRepository, services: openFinance.services });
 
   app.use(notFoundMiddleware);
   app.use(errorMiddleware);

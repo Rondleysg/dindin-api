@@ -6,6 +6,7 @@ import { RULE_FIELDS } from '@domain/classification/entity/rule';
 import { AUTO } from '@domain/classification/services/annotate-movement-service';
 
 export const MAX_PAGE_SIZE = 200;
+const MAX_QUERY_TEXT = 80;
 
 const civilDate = z.string().refine(isCivilDate, 'Use uma data no formato AAAA-MM-DD');
 
@@ -34,6 +35,8 @@ export const listMovementsQuerySchema = z
       .min(1)
       .transform((value) => (value === 'none' ? null : value))
       .optional(),
+    /** Um trecho da descrição ou da contraparte. */
+    q: z.string().trim().min(1).max(MAX_QUERY_TEXT).optional(),
     page: z.coerce.number().int().min(1).default(1),
     pageSize: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(50),
   })

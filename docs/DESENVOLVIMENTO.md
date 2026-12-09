@@ -431,3 +431,20 @@ Em 08/12/2026, nos 4 itens do Meu Pluggy:
 - 11 das 12 aplicações e resgates já batiam com o extrato no mesmo dia e com o mesmo valor, como transferência entre contas próprias.
 
 A aba ficou para quando houver investimento ativo.
+
+### O MCP
+
+`POST /mcp` é um servidor MCP sem sessão (Streamable HTTP, SDK oficial v2: `@modelcontextprotocol/server` e `@modelcontextprotocol/node`). Cada requisição monta um `McpServer` com as tools que a chave pode usar (`src/application/mcp/`). As tools chamam os mesmos services das rotas, expostos pela factory em `services`.
+
+- **Leitura** (`read`): `get_month_summary`, `search_movements`, `get_review_queue`, `list_accounts`, `list_cards`, `get_bill`, `list_people`, `get_person`, `list_recurrences`, `get_loans_portfolio`, `get_loan`, `list_categories`, `list_rules`, e o prompt `revisar_o_mes`.
+- **Anotação** (`annotate`): `classify_movement`, `set_category`, `link_loan_repayment`, `create_rule` e `split_movement`. Cada uma grava `MCP_ANNOTATION` na auditoria.
+- **Resposta**: uma frase e o JSON no texto, e o mesmo JSON em `structuredContent`. `redactForMcp` tira os campos sensíveis em qualquer nível.
+- **Zod 4**: o SDK v2 lê os schemas pelo Standard Schema com JSON Schema, que só o Zod 4.2+ tem. O projeto inteiro subiu para o Zod 4.
+- **Busca por texto**: `GET /api/movements?q=` (e `search_movements`) procura um trecho literal na descrição ou na contraparte, sem diferenciar maiúsculas.
+
+| Rota                     | O que faz                                                       |
+| ------------------------ | --------------------------------------------------------------- |
+| `GET /api/tokens`        | As chaves, revogadas incluídas, sem o valor                     |
+| `POST /api/tokens`       | Cria (`name`, `scopes`): o valor da chave vem só nesta resposta |
+| `DELETE /api/tokens/:id` | Revoga                                                          |
+| `POST /mcp`              | O MCP, com `Authorization: Bearer ddn_…`                        |

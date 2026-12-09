@@ -1,5 +1,5 @@
 import { type RequestHandler } from 'express';
-import { type ZodError, type ZodType, type ZodTypeDef } from 'zod';
+import { type ZodError, type ZodType } from 'zod';
 import { ValidationError } from '@shared/errors';
 
 function toValidationError(error: ZodError): ValidationError {
@@ -29,7 +29,7 @@ export function validateBody(schema: ZodType<unknown>): RequestHandler {
  * Valida a query string. No Express 5, `req.query` é só leitura: o controller
  * chama isto e usa o valor devolvido.
  */
-export function parseQuery<T>(schema: ZodType<T, ZodTypeDef, unknown>, query: unknown): T {
+export function parseQuery<T>(schema: ZodType<T, unknown>, query: unknown): T {
   const parsed = schema.safeParse(query ?? {});
   if (!parsed.success) throw toValidationError(parsed.error);
   return parsed.data;
