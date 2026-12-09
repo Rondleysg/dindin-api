@@ -257,6 +257,26 @@ describe('classifyMovements', () => {
       expect(classify([m])(m)).toMatchObject({ classification: 'REFUND', lowConfidence: true });
     });
 
+    it('crédito no cartão que diz "pagamento de fatura" é pagamento, mesmo sem o tipo certo', () => {
+      const m = movement({
+        accountType: 'CREDIT',
+        amountCents: 115_325,
+        method: 'CARD',
+        operationType: 'OPERACOES_CREDITO_CONTRATADAS_CARTAO',
+        description: 'PAGAMENTO DE FATURA',
+      });
+      const refund = movement({
+        accountType: 'CREDIT',
+        amountCents: 3_000,
+        method: 'REFUND',
+        description: 'ESTORNO PAGAMENTO DE FATURA',
+      });
+
+      const of = classify([m, refund]);
+      expect(of(m)).toMatchObject({ classification: 'CARD_BILL_PAYMENT', lowConfidence: false });
+      expect(of(refund).classification).toBe('REFUND');
+    });
+
     it('compra no cartão é gasto', () => {
       const m = movement({ accountType: 'CREDIT', amountCents: -3_000, method: 'CARD' });
 

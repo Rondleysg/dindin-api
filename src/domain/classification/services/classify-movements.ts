@@ -124,6 +124,11 @@ const INCOME_OPERATIONS = new Set([
 const INVESTMENT_HINT =
   /\b(APLICACAO|RESGATE|CDB|RDB|LCI|LCA|TESOURO|POUPANCA|CAIXINHA|COFRINHO|INVESTIMENTO)\b/;
 const BILL_HINT = /\bFATURA\b|CARTAO DE CREDITO|\bPAG(TO|AMENTO)? CARTAO\b/;
+/**
+ * Crédito no cartão que diz que é pagamento de fatura. Alguns bancos mandam o
+ * pagamento como uma operação de crédito comum (`method: CARD`), só com o texto.
+ */
+const CARD_PAYMENT_HINT = /\bPAG(TO|AMENTO)? (DE |DA )?FATURA\b|\bPAGAMENTO RECEBIDO\b/;
 const high = (classification: IClassification): IDetection => ({
   classification,
   lowConfidence: false,
@@ -140,11 +145,16 @@ function detectFromFacts(movement: IClassifiable): IDetection | null {
   const { accountType, amountCents, method, operationType } = movement;
   if (accountType === 'CREDIT') {
     if (amountCents <= 0) return null;
-    if (operationType === 'PAGAMENTO_FATURA' || method === 'BILL_PAYMENT') {
+    if (method === 'REFUND') return high('REFUND');
+    if (
+      operationType === 'PAGAMENTO_FATURA' ||
+      method === 'BILL_PAYMENT' ||
+      CARD_PAYMENT_HINT.test(normalizeText(movement.description))
+    ) {
       return high('CARD_BILL_PAYMENT');
     }
     // Entrada no cartão que não é pagamento: estorno ou crédito do banco.
-    return method === 'REFUND' ? high('REFUND') : low('REFUND');
+    return low('REFUND');
   }
   if (operationType && OWN_MONEY_OPERATIONS.has(operationType)) return high('OWN_TRANSFER');
   if (amountCents > 0 && operationType && INCOME_OPERATIONS.has(operationType)) {
