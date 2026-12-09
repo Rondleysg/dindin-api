@@ -12,7 +12,8 @@ export interface IInsight {
     | 'BILL_OVERDUE'
     | 'LEFTOVER_NEGATIVE'
     | 'LEFTOVER_POSITIVE'
-    | 'LOANS_OVERDUE';
+    | 'LOANS_OVERDUE'
+    | 'INCOME_UNCLASSIFIED';
   readonly tone: IInsightTone;
   readonly text: string;
 }
@@ -29,6 +30,8 @@ export interface IInsightsInput {
     readonly remainingCents: number;
   }[];
   readonly loansOverdueCents: number;
+  /** As entradas do mês ainda sem classificação. */
+  readonly unclassifiedIncome: { readonly cents: number; readonly count: number };
 }
 
 /** O ritmo só vira frase a partir deste dia: antes, um gasto grande sozinho distorce. */
@@ -113,11 +116,26 @@ export function buildInsights(input: IInsightsInput): readonly IInsight[] {
     });
   }
 
+  const { unclassifiedIncome } = input;
+  if (unclassifiedIncome.count > 0) {
+    insights.push({
+      code: 'INCOME_UNCLASSIFIED',
+      tone: 'ATTENTION',
+      text:
+        unclassifiedIncome.count === 1
+          ? `uma entrada de ${formatBrl(unclassifiedIncome.cents)} espera classificação: só a receita conta na sobra`
+          : `${unclassifiedIncome.count} entradas, ${formatBrl(unclassifiedIncome.cents)} no total, esperam classificação: só a receita conta na sobra`,
+    });
+  }
+
   if (input.projectedLeftoverCents < 0) {
     insights.push({
       code: 'LEFTOVER_NEGATIVE',
       tone: 'NEGATIVE',
-      text: `pelo que está previsto, o mês fecha ${formatBrl(-input.projectedLeftoverCents)} no vermelho`,
+      text:
+        unclassifiedIncome.count > 0
+          ? `sem as entradas a classificar, o mês fecha ${formatBrl(-input.projectedLeftoverCents)} no vermelho`
+          : `pelo que está previsto, o mês fecha ${formatBrl(-input.projectedLeftoverCents)} no vermelho`,
     });
   } else if (input.projectedLeftoverCents > 0) {
     insights.push({

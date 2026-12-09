@@ -18,6 +18,7 @@ const INPUT: IInsightsInput = {
   projectedLeftoverCents: 0,
   bills: [],
   loansOverdueCents: 0,
+  unclassifiedIncome: { cents: 0, count: 0 },
 };
 
 const codes = (input: Partial<IInsightsInput>) =>
@@ -66,6 +67,22 @@ describe('buildInsights', () => {
       'há R$ 130,00 de parcelas de empréstimo em atraso',
     ]);
     expect(codes({ projectedLeftoverCents: 50_000 })).toEqual(['POSITIVE LEFTOVER_POSITIVE']);
+  });
+
+  it('avisa das entradas a classificar e muda a frase da sobra negativa', () => {
+    const input = {
+      projectedLeftoverCents: -50_000,
+      unclassifiedIncome: { cents: 4_235_000, count: 31 },
+    };
+
+    expect(codes(input)).toEqual(['NEGATIVE LEFTOVER_NEGATIVE', 'ATTENTION INCOME_UNCLASSIFIED']);
+    expect(buildInsights({ ...INPUT, ...input }).map((i) => i.text)).toEqual([
+      'sem as entradas a classificar, o mês fecha R$ 500,00 no vermelho',
+      '31 entradas, R$ 42.350,00 no total, esperam classificação: só a receita conta na sobra',
+    ]);
+    expect(
+      buildInsights({ ...INPUT, unclassifiedIncome: { cents: 7_000, count: 1 } })[0]!.text,
+    ).toBe('uma entrada de R$ 70,00 espera classificação: só a receita conta na sobra');
   });
 
   it('negativas primeiro, no máximo 4; num mês que não é o atual, nada', () => {

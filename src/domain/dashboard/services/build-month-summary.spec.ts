@@ -106,7 +106,13 @@ describe('buildMonthSummary', () => {
   it('no começo do mês, projeta a receita e a assinatura que ainda não vieram', () => {
     const summary = buildMonthSummary(input('2026-12-01', [], {}));
 
-    expect(summary.income).toEqual({ receivedCents: 0, expectedCents: 500_000, axis: 'CASH_DATE' });
+    expect(summary.income).toEqual({
+      receivedCents: 0,
+      expectedCents: 500_000,
+      unclassifiedCents: 0,
+      unclassifiedCount: 0,
+      axis: 'CASH_DATE',
+    });
     // A assinatura do cartão vai para a fatura, não para "fora do cartão".
     expect(summary.otherExpenses).toEqual({
       spentCents: 0,
@@ -133,6 +139,36 @@ describe('buildMonthSummary', () => {
     );
 
     expect(summary.income).toMatchObject({ receivedCents: 498_000, expectedCents: 0 });
+  });
+
+  it('a entrada sem classificação não é receita nem sobra, mas aparece à parte', () => {
+    const pix = movement({
+      id: 'mov-pix',
+      date: '2026-12-05',
+      amountCents: 30_000,
+      classification: 'UNCLASSIFIED',
+    });
+    const deposit = movement({
+      id: 'mov-deposit',
+      date: '2026-12-06',
+      amountCents: 12_000,
+      classification: 'UNCLASSIFIED',
+    });
+    const lastMonth = movement({
+      id: 'mov-old',
+      date: '2026-11-28',
+      amountCents: 9_000,
+      classification: 'UNCLASSIFIED',
+    });
+    const without = buildMonthSummary(input('2026-12-06', [], {}));
+    const summary = buildMonthSummary(input('2026-12-06', [pix, deposit, lastMonth], {}));
+
+    expect(summary.income).toMatchObject({
+      receivedCents: 0,
+      unclassifiedCents: 42_000,
+      unclassifiedCount: 2,
+    });
+    expect(summary.leftover).toEqual(without.leftover);
   });
 
   it('a assinatura cobrada não aparece em dobro', () => {

@@ -257,6 +257,10 @@ export class MonthSummaryService {
         projectedLeftoverCents: summary.leftover.projectedCents,
         bills: openBills,
         loansOverdueCents: activeLoans.reduce((total, l) => total + l.progress.overdueCents, 0),
+        unclassifiedIncome: {
+          cents: summary.income.unclassifiedCents,
+          count: summary.income.unclassifiedCount,
+        },
       }),
     };
   }
