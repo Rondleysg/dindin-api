@@ -3,9 +3,10 @@ import { type IDataDump, type IDataVault } from '@domain/account/repository/i-da
 
 /** Coleções que não saem na exportação: as sessões só têm hash de token. */
 export const EXPORT_EXCLUDED_COLLECTIONS: ReadonlySet<string> = new Set(['sessions']);
-/** Campos que não saem na exportação, por coleção. */
+/** Campos que não saem na exportação, por coleção: hashes de senha e de chave. */
 const EXPORT_HIDDEN_FIELDS: Readonly<Record<string, string>> = {
   users: '-passwordHash',
+  api_tokens: '-tokenHash',
 };
 
 function registeredModels(): Model<unknown>[] {

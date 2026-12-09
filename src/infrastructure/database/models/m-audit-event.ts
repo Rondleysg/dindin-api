@@ -9,6 +9,7 @@ const auditEventSchema = new Schema(
     at: { type: Date, required: true },
     ip: { type: String, default: null },
     userAgent: { type: String, default: null },
+    detail: { type: String, default: null },
   },
   { versionKey: false },
 );

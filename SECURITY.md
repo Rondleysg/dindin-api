@@ -25,15 +25,28 @@ Não abra issue pública. Use o **Report a vulnerability** da aba Security do re
 | E-mail desconhecido | Mesma mensagem e mesmo tempo de resposta da senha errada                                                                                   |
 | Ação destrutiva     | Excluir a conta pede a senha de novo e a frase `EXCLUIR TUDO`                                                                              |
 
+### Chaves de assistente (MCP)
+
+| Item          | Como                                                                                                                                         |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Formato       | `ddn_` mais 32 bytes aleatórios em base64url. O prefixo deixa reconhecer uma chave vazada                                                    |
+| No banco      | Só o SHA-256, como o refresh token. O valor aparece uma vez, na criação. A exportação não leva o hash                                        |
+| Criar/revogar | Só com login (`/api/tokens`): uma chave nunca cria outra. A revogação vale na hora                                                           |
+| Permissões    | `read` lê; `annotate` também anota (classificação, categoria, rateio, empréstimo e regra). As tools de anotar nem aparecem para chave `read` |
+| Nada apaga    | Nenhuma tool apaga conta, conexão, lançamento ou regra, nem chama a Pluggy                                                                   |
+| Respostas     | Sem documento, e-mail, número de conta (nem os 4 últimos dígitos) ou hash. Um filtro corta esses campos em qualquer nível da resposta        |
+| Endpoint      | `POST /mcp`, Streamable HTTP sem sessão. 120 req/min por IP. `GET` e `DELETE` dão 405                                                        |
+| Auditoria     | `TOKEN_CREATED`, `TOKEN_REVOKED` e cada `MCP_ANNOTATION`, com o nome da chave e a ação. A chave guarda o último uso                          |
+
 ## Dados
 
 - **Nunca o payload cru da Pluggy.** O adaptador descarta documento de terceiros (CPF/CNPJ), linha digitável e o resto de `paymentData`. Da contraparte, fica só o nome.
 - **Nunca número de cartão.** Só os quatro últimos dígitos.
 - **Logs** (Pino com `redact`): nunca senha, tokens, cookies, `X-API-KEY`, `apiKey`, `clientSecret` nem `paymentData`. Da Pluggy, só método, rota e status, nunca o corpo da resposta.
 - **Sentry** (opcional): só a exceção e as tags que o código põe. Sem integrações automáticas, sem requisição, cookies, headers, usuário ou breadcrumbs.
-- **Exportação** (`GET /api/export`): tudo menos as sessões e o hash da senha. Sai com `Cache-Control: no-store` e fica registrada na auditoria.
+- **Exportação** (`GET /api/export`): tudo menos as sessões, o hash da senha e o hash das chaves. Sai com `Cache-Control: no-store` e fica registrada na auditoria.
 - **Exclusão** (`DELETE /api/account`): apaga os itens na Pluggy e todas as coleções. Fica só um registro de que a exclusão aconteceu, sem IP nem navegador.
-- **Auditoria**: login certo e errado, exportação e tentativa de exclusão, com IP e navegador. Nunca o e-mail ou a senha tentados. Expira em 180 dias.
+- **Auditoria**: login certo e errado, exportação, tentativa de exclusão e as chaves de assistente (criação, revogação e cada anotação feita por elas), com IP e navegador. Nunca o e-mail ou a senha tentados. Expira em 180 dias.
 
 ## HTTP
 

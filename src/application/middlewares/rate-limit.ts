@@ -48,3 +48,14 @@ export function createSensitiveActionRateLimit(): RateLimitRequestHandler {
     message: { code: 'RATE_LIMITED', message: 'Muitas tentativas. Aguarde alguns minutos.' },
   });
 }
+
+/** MCP: um assistente faz várias chamadas seguidas, mas não centenas por minuto. */
+export function createMcpRateLimit(): RateLimitRequestHandler {
+  return rateLimit({
+    windowMs: 60_000,
+    limit: 120,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { code: 'RATE_LIMITED', message: 'Muitas requisições. Aguarde um minuto.' },
+  });
+}

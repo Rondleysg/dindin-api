@@ -5,7 +5,7 @@ import { DELETE_CONFIRMATION } from '@domain/account/services/delete-account-ser
 export const deleteAccountSchema = z.object({
   password: z.string().min(1, 'Informe a senha').max(MAX_PASSWORD_LENGTH),
   confirmation: z.literal(DELETE_CONFIRMATION, {
-    errorMap: () => ({ message: `Digite ${DELETE_CONFIRMATION} para confirmar` }),
+    error: `Digite ${DELETE_CONFIRMATION} para confirmar`,
   }),
 });
 

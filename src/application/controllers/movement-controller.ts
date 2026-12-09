@@ -49,12 +49,13 @@ export class MovementController implements IController {
   }
 
   private readonly list = async (req: Request, res: Response): Promise<void> => {
-    const { accountId, review, ...query } = parseQuery(listMovementsQuerySchema, req.query);
+    const { accountId, review, q, ...query } = parseQuery(listMovementsQuerySchema, req.query);
     res.status(200).json(
       await this.deps.listMovementsService.execute({
         ...query,
         ...(accountId && accountId.length > 0 ? { accountIds: accountId } : {}),
         ...(review !== undefined ? { needsReview: review } : {}),
+        ...(q ? { text: q } : {}),
       }),
     );
   };

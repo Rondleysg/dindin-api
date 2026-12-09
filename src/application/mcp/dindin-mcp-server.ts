@@ -1,0 +1,403 @@
+import { McpServer, type CallToolResult } from '@modelcontextprotocol/server';
+import { z } from 'zod';
+import { isCivilDate } from '@shared/time/civil-date';
+import { AppError } from '@shared/errors';
+import { formatBrl } from '@shared/money/format-brl';
+import { CLASSIFICATIONS } from '@domain/classification/entity/annotation';
+import { RULE_FIELDS } from '@domain/classification/entity/rule';
+import { type IAnnotateInput } from '@domain/classification/services/annotate-movement-service';
+import { type IApiTokenIdentity } from '@domain/api-token/services/api-token-service';
+import { type IRequestContext } from '@domain/audit/entity/audit-event';
+import { type IAuditRepository } from '@domain/audit/repository/i-audit-repository';
+import { type IDindinServices } from '@configurations/factory/open-finance-factory';
+import { redactForMcp } from './mcp-redact';
+
+const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'Id inválido');
+const civilDate = z.string().refine(isCivilDate, 'Use AAAA-MM-DD');
+const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Use AAAA-MM');
+const PAGE_SIZE = 50;
+
+export interface IDindinMcpDeps {
+  readonly services: IDindinServices;
+  readonly identity: IApiTokenIdentity;
+  readonly auditRepository: IAuditRepository;
+  readonly context: IRequestContext;
+}
+
+/** O texto que o assistente lê: uma frase e, embaixo, os dados. */
+function ok(summary: string, data: Record<string, unknown>): CallToolResult {
+  const safe = redactForMcp(data);
+  return {
+    content: [{ type: 'text', text: `${summary}\n\n${JSON.stringify(safe)}` }],
+    structuredContent: safe,
+  };
+}
+
+/** Erro de regra (não encontrado, dado inválido) volta como resultado de erro, com a mensagem. */
+async function guarded(run: () => Promise<CallToolResult>): Promise<CallToolResult> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof AppError) {
+      return { isError: true, content: [{ type: 'text', text: error.message }] };
+    }
+    throw error;
+  }
+}
+
+const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as const;
+const ANNOTATES = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+} as const;
+
+/**
+ * O MCP do Dindin: um servidor por requisição, com as tools que a chave pode
+ * usar. As tools chamam os mesmos services das rotas HTTP. Nada apaga.
+ */
+export function createDindinMcpServer(deps: IDindinMcpDeps): McpServer {
+  const { services, identity } = deps;
+  const server = new McpServer(
+    { name: 'dindin', version: '1.0.0' },
+    {
+      instructions:
+        'Dados financeiros pessoais do Dindin. Valores em centavos (amountCents, *Cents) e já formatados em reais nas frases. Datas civis AAAA-MM-DD; meses AAAA-MM.',
+    },
+  );
+
+  // ---------- leitura ----------
+
+  server.registerTool(
+    'get_month_summary',
+    {
+      title: 'Resumo do mês',
+      description:
+        'O resumo de um mês: receita, meu gasto, faturas, pessoas, empréstimos, sobra realizada e projetada, categorias, ritmo de gasto, últimos 6 meses, patrimônio de agora, próximos 7 dias e frases de alerta. Sem `month`, o mês atual.',
+      inputSchema: z.object({ month: month.optional() }),
+      annotations: READ_ONLY,
+    },
+    ({ month: target }) =>
+      guarded(async () => {
+        const summary = await services.monthSummaryService.execute(target);
+        return ok(
+          `Resumo de ${summary.month}: sobra realizada ${formatBrl(summary.leftover.realizedCents)}, projetada ${formatBrl(summary.leftover.projectedCents)}, meu gasto ${formatBrl(summary.myExpense.myCents)}.`,
+          { summary },
+        );
+      }),
+  );
+
+  server.registerTool(
+    'search_movements',
+    {
+      title: 'Buscar no extrato',
+      description:
+        'Busca lançamentos (do mais novo para o mais antigo), por texto na descrição ou na contraparte, período, conta, classificação ou categoria. 50 por página.',
+      inputSchema: z.object({
+        text: z.string().trim().min(1).max(80).optional(),
+        from: civilDate.optional(),
+        to: civilDate.optional(),
+        accountId: objectId.optional(),
+        classification: z.enum(CLASSIFICATIONS).optional(),
+        categoryId: z
+          .union([objectId, z.literal('none')])
+          .optional()
+          .describe('`none` = sem categoria'),
+        page: z.number().int().min(1).default(1),
+      }),
+      annotations: READ_ONLY,
+    },
+    (input) =>
+      guarded(async () => {
+        const list = await services.listMovementsService.execute({
+          page: input.page,
+          pageSize: PAGE_SIZE,
+          ...(input.text ? { text: input.text } : {}),
+          ...(input.from ? { from: input.from } : {}),
+          ...(input.to ? { to: input.to } : {}),
+          ...(input.accountId ? { accountIds: [input.accountId] } : {}),
+          ...(input.classification ? { classification: input.classification } : {}),
+          ...(input.categoryId
+            ? { categoryId: input.categoryId === 'none' ? null : input.categoryId }
+            : {}),
+        });
+        return ok(`${list.total} lançamentos; página ${list.page}, ${list.items.length} aqui.`, {
+          ...list,
+        });
+      }),
+  );
+
+  server.registerTool(
+    'get_review_queue',
+    {
+      title: 'A revisar',
+      description:
+        'Os lançamentos que o Dindin não soube classificar com certeza e esperam revisão. 50 por página.',
+      inputSchema: z.object({ page: z.number().int().min(1).default(1) }),
+      annotations: READ_ONLY,
+    },
+    ({ page }) =>
+      guarded(async () => {
+        const list = await services.listMovementsService.execute({
+          page,
+          pageSize: PAGE_SIZE,
+          needsReview: true,
+        });
+        return ok(`${list.total} lançamentos a revisar.`, { ...list });
+      }),
+  );
+
+  const simpleReads: readonly {
+    readonly name: string;
+    readonly title: string;
+    readonly description: string;
+    readonly load: () => Promise<Record<string, unknown>>;
+    readonly summary: (data: Record<string, unknown>) => string;
+  }[] = [
+    {
+      name: 'list_accounts',
+      title: 'Contas',
+      description: 'As contas e cartões, com o saldo.',
+      load: async () => ({ accounts: await services.accountService.list() }),
+      summary: (d) => `${(d.accounts as unknown[]).length} contas.`,
+    },
+    {
+      name: 'list_cards',
+      title: 'Cartões',
+      description: 'Os cartões de crédito, com o limite e a fatura atual.',
+      load: async () => ({ cards: await services.cardService.list() }),
+      summary: (d) => `${(d.cards as unknown[]).length} cartões.`,
+    },
+    {
+      name: 'list_people',
+      title: 'Pessoas',
+      description: 'As pessoas com quem divido gastos, com o saldo de cada uma.',
+      load: async () => ({ people: await services.personService.list() }),
+      summary: (d) => `${(d.people as unknown[]).length} pessoas.`,
+    },
+    {
+      name: 'list_recurrences',
+      title: 'Recorrentes',
+      description: 'Assinaturas, contas fixas e receitas recorrentes, com as ocorrências.',
+      load: async () => ({ recurrences: await services.recurrenceService.list() }),
+      summary: (d) => `${(d.recurrences as unknown[]).length} recorrentes.`,
+    },
+    {
+      name: 'get_loans_portfolio',
+      title: 'Empréstimos',
+      description:
+        'A carteira de empréstimos que fiz a pessoas: totais, fluxo do mês e da semana, e cada empréstimo.',
+      load: async () => ({
+        portfolio: await services.loanService.portfolio(),
+        loans: await services.loanService.list(),
+      }),
+      summary: (d) => `${(d.loans as unknown[]).length} empréstimos.`,
+    },
+    {
+      name: 'list_categories',
+      title: 'Categorias',
+      description: 'As categorias de gasto, com o id para usar em set_category.',
+      load: async () => ({ categories: await services.categoryService.list() }),
+      summary: (d) => `${(d.categories as unknown[]).length} categorias.`,
+    },
+    {
+      name: 'list_rules',
+      title: 'Regras',
+      description: 'As regras "sempre que": o trecho, o campo e a correção que aplicam.',
+      load: async () => ({ rules: await services.ruleService.list() }),
+      summary: (d) => `${(d.rules as unknown[]).length} regras.`,
+    },
+  ];
+  for (const read of simpleReads) {
+    server.registerTool(
+      read.name,
+      { title: read.title, description: read.description, annotations: READ_ONLY },
+      () =>
+        guarded(async () => {
+          const data = await read.load();
+          return ok(read.summary(data), data);
+        }),
+    );
+  }
+
+  server.registerTool(
+    'get_bill',
+    {
+      title: 'Fatura',
+      description: 'A fatura de um cartão num mês (o do vencimento), com os lançamentos.',
+      inputSchema: z.object({ cardId: objectId, month }),
+      annotations: READ_ONLY,
+    },
+    ({ cardId, month: target }) =>
+      guarded(async () => {
+        const bill = await services.cardService.bill(cardId, target);
+        return ok(`Fatura de ${target}.`, { bill });
+      }),
+  );
+
+  server.registerTool(
+    'get_person',
+    {
+      title: 'Pessoa',
+      description: 'Uma pessoa: o saldo, o que ela deve por mês e o que já pagou.',
+      inputSchema: z.object({ personId: objectId }),
+      annotations: READ_ONLY,
+    },
+    ({ personId }) =>
+      guarded(async () => {
+        const detail = await services.personService.detail(personId);
+        return ok(`${detail.person.name}.`, { ...detail });
+      }),
+  );
+
+  server.registerTool(
+    'get_loan',
+    {
+      title: 'Empréstimo',
+      description: 'Um empréstimo: o contrato, o cronograma parcela a parcela e os recebimentos.',
+      inputSchema: z.object({ loanId: objectId }),
+      annotations: READ_ONLY,
+    },
+    ({ loanId }) =>
+      guarded(async () => {
+        const detail = await services.loanService.detail(loanId);
+        return ok('Empréstimo.', { ...detail });
+      }),
+  );
+
+  server.registerPrompt(
+    'revisar_o_mes',
+    {
+      title: 'Revisar o mês',
+      description: 'Passa pelos lançamentos a revisar e confere o resumo do mês.',
+    },
+    () => ({
+      messages: [
+        {
+          role: 'user',
+          content: {
+            type: 'text',
+            text: 'Use get_review_queue para ver o que está a revisar no Dindin. Para cada lançamento, proponha a classificação e a categoria (list_categories dá os ids) e me mostre a lista antes de anotar qualquer coisa. Depois, use get_month_summary e me diga o que mudou na sobra do mês.',
+          },
+        },
+      ],
+    }),
+  );
+
+  if (!identity.scopes.includes('annotate')) return server;
+
+  // ---------- anotação ----------
+
+  const annotate = async (
+    tool: string,
+    movementId: string,
+    input: IAnnotateInput,
+  ): Promise<CallToolResult> =>
+    guarded(async () => {
+      const result = await services.annotateMovementService.execute(movementId, input);
+      await deps.auditRepository.record(
+        'MCP_ANNOTATION',
+        deps.context,
+        new Date(),
+        `${identity.name}: ${tool} ${movementId}`,
+      );
+      return ok('Anotado.', { ...result });
+    });
+
+  server.registerTool(
+    'classify_movement',
+    {
+      title: 'Classificar lançamento',
+      description:
+        'Muda a classificação de um lançamento (gasto, receita, transferência entre contas…). `AUTO` volta para a automática.',
+      inputSchema: z.object({
+        movementId: objectId,
+        classification: z.union([z.enum(CLASSIFICATIONS), z.literal('AUTO')]),
+      }),
+      annotations: ANNOTATES,
+    },
+    ({ movementId, classification }) =>
+      annotate('classify_movement', movementId, { classification }),
+  );
+
+  server.registerTool(
+    'set_category',
+    {
+      title: 'Categoria do lançamento',
+      description:
+        'Põe a categoria num lançamento. `null` = sem categoria; `AUTO` volta para a automática.',
+      inputSchema: z.object({
+        movementId: objectId,
+        categoryId: z.union([objectId, z.literal('AUTO'), z.null()]),
+      }),
+      annotations: ANNOTATES,
+    },
+    ({ movementId, categoryId }) => annotate('set_category', movementId, { categoryId }),
+  );
+
+  server.registerTool(
+    'link_loan_repayment',
+    {
+      title: 'Ligar a um empréstimo',
+      description:
+        'Liga um lançamento a um empréstimo: uma entrada vira parcela recebida; uma saída, o dinheiro emprestado.',
+      inputSchema: z.object({ movementId: objectId, loanId: objectId }),
+      annotations: ANNOTATES,
+    },
+    ({ movementId, loanId }) => annotate('link_loan_repayment', movementId, { loanId }),
+  );
+
+  server.registerTool(
+    'create_rule',
+    {
+      title: 'Criar regra "sempre que"',
+      description:
+        'Corrige um lançamento e cria uma regra para os próximos: sempre que a descrição (ou a contraparte) contiver o trecho, aplica a mesma classificação e categoria.',
+      inputSchema: z.object({
+        movementId: objectId,
+        field: z.enum(RULE_FIELDS),
+        contains: z.string().trim().min(1).max(120),
+        classification: z.enum(CLASSIFICATIONS).optional(),
+        categoryId: objectId.optional(),
+      }),
+      annotations: ANNOTATES,
+    },
+    ({ movementId, field, contains, classification, categoryId }) =>
+      annotate('create_rule', movementId, {
+        rule: { field, contains },
+        ...(classification ? { classification } : {}),
+        ...(categoryId ? { categoryId } : {}),
+      }),
+  );
+
+  server.registerTool(
+    'split_movement',
+    {
+      title: 'Dividir lançamento',
+      description:
+        'Divide um gasto entre mim e pessoas. Cada parte em centavos; `personId: null` é a minha parte. A soma deve fechar o valor do lançamento.',
+      inputSchema: z.object({
+        movementId: objectId,
+        shares: z
+          .array(z.object({ personId: objectId.nullable(), amountCents: z.number().int().min(0) }))
+          .min(1)
+          .max(20),
+      }),
+      annotations: ANNOTATES,
+    },
+    ({ movementId, shares }) =>
+      guarded(async () => {
+        const split = await services.splitService.set(movementId, shares);
+        await deps.auditRepository.record(
+          'MCP_ANNOTATION',
+          deps.context,
+          new Date(),
+          `${identity.name}: split_movement ${movementId}`,
+        );
+        return ok('Dividido.', { split });
+      }),
+  );
+
+  return server;
+}

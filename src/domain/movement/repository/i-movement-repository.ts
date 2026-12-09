@@ -24,6 +24,8 @@ export interface IMovementFilter {
   readonly classification?: IClassification;
   /** `null` = sem categoria. */
   readonly categoryId?: string | null;
+  /** Um trecho da descrição ou do nome da contraparte, sem diferenciar maiúsculas. */
+  readonly text?: string;
 }
 
 /**

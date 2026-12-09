@@ -12,11 +12,23 @@ interface IAuditEventRecord {
   at: Date;
   ip: string | null;
   userAgent: string | null;
+  detail?: string | null;
 }
 
 export class AuditRepository implements IAuditRepository {
-  async record(type: IAuditEventType, context: IRequestContext, at: Date): Promise<void> {
-    await AuditEventModel.create({ type, at, ip: context.ip, userAgent: context.userAgent });
+  async record(
+    type: IAuditEventType,
+    context: IRequestContext,
+    at: Date,
+    detail?: string,
+  ): Promise<void> {
+    await AuditEventModel.create({
+      type,
+      at,
+      ip: context.ip,
+      userAgent: context.userAgent,
+      detail: detail ?? null,
+    });
   }
 
   async listRecent(limit: number): Promise<readonly IAuditEvent[]> {
@@ -30,6 +42,7 @@ export class AuditRepository implements IAuditRepository {
       at: record.at,
       ip: record.ip ?? null,
       userAgent: record.userAgent ?? null,
+      detail: record.detail ?? null,
     }));
   }
 }

@@ -280,6 +280,11 @@ export class MovementRepository implements IMovementRepository {
     if (filter.categoryId !== undefined) {
       query['annotation.categoryId'] = objectIdOrNull(filter.categoryId);
     }
+    if (filter.text) {
+      // O texto é literal: nada do que se digita vira expressão regular.
+      const contains = new RegExp(filter.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      query.$or = [{ description: contains }, { counterpartyName: contains }];
+    }
 
     const [records, total] = await Promise.all([
       MovementModel.find(query)
