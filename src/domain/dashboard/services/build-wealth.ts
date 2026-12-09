@@ -16,22 +16,25 @@ export interface IWealthInput {
   readonly loansCents: number;
   /** O que as pessoas devem, somando só os saldos positivos. */
   readonly peopleCents: number;
+  /** O saldo dos investimentos lidos do banco, em reais e não resgatados. */
+  readonly investmentsCents: number;
 }
 
 export interface IWealth {
   /** O dinheiro nas contas em reais: o saldo do banco, e o das contas manuais. */
   readonly accountsCents: number;
+  readonly investmentsCents: number;
   readonly cardsOwedCents: number;
   readonly loansCents: number;
   readonly peopleCents: number;
-  /** Contas + empréstimos + pessoas − cartões. */
+  /** Contas + investimentos + empréstimos + pessoas − cartões. */
   readonly netCents: number;
   readonly axis: 'NOW';
 }
 
 /**
- * O patrimônio agora: o que há nas contas, o que se deve e o que se tem a
- * receber. Sem histórico: refazer o saldo de meses atrás desfazendo os
+ * O patrimônio agora: o que há nas contas e investido, o que se deve e o que
+ * se tem a receber. Sem histórico: refazer o saldo de meses atrás desfazendo os
  * lançamentos não fecha com o que os bancos mandam (dinheiro que vai e volta
  * sozinho de aplicação automática não aparece inteiro no extrato).
  */
@@ -46,10 +49,16 @@ export function buildWealth(input: IWealthInput): IWealth {
   }
   return {
     accountsCents,
+    investmentsCents: input.investmentsCents,
     cardsOwedCents: input.cardsOwedCents,
     loansCents: input.loansCents,
     peopleCents: input.peopleCents,
-    netCents: accountsCents + input.loansCents + input.peopleCents - input.cardsOwedCents,
+    netCents:
+      accountsCents +
+      input.investmentsCents +
+      input.loansCents +
+      input.peopleCents -
+      input.cardsOwedCents,
     axis: 'NOW',
   };
 }

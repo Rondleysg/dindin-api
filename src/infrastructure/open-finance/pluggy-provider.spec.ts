@@ -187,7 +187,12 @@ describe('PluggyProvider', () => {
         executionStatus: 'SUCCESS',
         consentExpiresAt: new Date('2027-12-01T00:00:00.000Z'),
         lastUpdatedAt: new Date('2026-12-07T10:00:00.000Z'),
-        productsUpdated: { accounts: null, creditCards: null, transactions: null },
+        productsUpdated: {
+          accounts: null,
+          creditCards: null,
+          transactions: null,
+          investments: null,
+        },
         connector: {
           id: 601,
           name: 'Banco OF',
@@ -206,7 +211,7 @@ describe('PluggyProvider', () => {
         statusDetail: {
           accounts: { isUpdated: true, warnings: [] },
           transactions: { isUpdated: false, warnings: [{ code: 'x' }] },
-          investments: null,
+          investments: { isUpdated: true, warnings: [] },
         },
       };
       const fake = fakePluggy({ [`/items/${ITEM_ID}`]: () => json(200, partial) });
@@ -217,6 +222,7 @@ describe('PluggyProvider', () => {
         accounts: true,
         creditCards: null,
         transactions: false,
+        investments: true,
       });
     });
 
@@ -386,6 +392,68 @@ describe('PluggyProvider', () => {
       await expect(provider(fake).listTransactions('acc-1', {})).rejects.toBeInstanceOf(
         ProviderUnavailableError,
       );
+    });
+  });
+
+  describe('listInvestments', () => {
+    it('segue as páginas e lê só o que o Dindin usa', async () => {
+      const fake = fakePluggy({
+        '/investments': (call) =>
+          call.path.includes('page=1')
+            ? json(200, {
+                results: [
+                  {
+                    id: 'inv-1',
+                    name: ' CDB Banco ',
+                    type: 'FIXED_INCOME',
+                    subtype: 'CDB',
+                    status: 'ACTIVE',
+                    balance: 1000.5,
+                    currencyCode: 'BRL',
+                    dueDate: '2028-01-10T00:00:00.000Z',
+                    issuer: 'Banco',
+                    issuerCNPJ: '00000000000000',
+                    number: '123',
+                    owner: 'Fulano',
+                  },
+                ],
+                totalPages: 2,
+              })
+            : json(200, {
+                results: [{ id: 'inv-2', type: 'MUTUAL_FUND', name: null, balance: null }],
+                totalPages: 2,
+              }),
+      });
+
+      const investments = await provider(fake).listInvestments('item-1');
+
+      expect(
+        fake.calls.filter((c) => c.path.startsWith('/investments')).map((c) => c.path),
+      ).toEqual(['/investments?itemId=item-1&page=1', '/investments?itemId=item-1&page=2']);
+      expect(investments).toEqual([
+        {
+          id: 'inv-1',
+          name: 'CDB Banco',
+          type: 'FIXED_INCOME',
+          subtype: 'CDB',
+          status: 'ACTIVE',
+          balance: 1000.5,
+          currencyCode: 'BRL',
+          dueDate: '2028-01-10',
+          issuer: 'Banco',
+        },
+        {
+          id: 'inv-2',
+          name: 'MUTUAL_FUND',
+          type: 'MUTUAL_FUND',
+          subtype: null,
+          status: null,
+          balance: 0,
+          currencyCode: 'BRL',
+          dueDate: null,
+          issuer: null,
+        },
+      ]);
     });
   });
 

@@ -24,6 +24,7 @@ export interface IProviderProductsUpdated {
   readonly accounts: boolean | null;
   readonly creditCards: boolean | null;
   readonly transactions: boolean | null;
+  readonly investments: boolean | null;
 }
 
 export interface IProviderItem {
@@ -122,6 +123,20 @@ export interface IProviderBill {
  * antiga. `dateFrom` traz o que tem data a partir do dia, para conferir
  * mudanças e deleções. A Pluggy não aceita os dois juntos.
  */
+/** Um investimento do item: CDB, fundo, Tesouro, ação. Só o que o Dindin usa. */
+export interface IProviderInvestment {
+  readonly id: string;
+  readonly name: string;
+  readonly type: string;
+  readonly subtype: string | null;
+  readonly status: string | null;
+  /** O saldo bruto de agora, em reais. */
+  readonly balance: number;
+  readonly currencyCode: string;
+  readonly dueDate: string | null;
+  readonly issuer: string | null;
+}
+
 export type ITransactionQuery =
   { readonly createdAtFrom: Date } | { readonly dateFrom: string } | Record<string, never>;
 
@@ -135,6 +150,8 @@ export interface IOpenFinanceProvider {
   ): Promise<readonly IProviderTransaction[]>;
   /** As faturas fechadas de um cartão. */
   listBills(accountId: string): Promise<readonly IProviderBill[]>;
+  /** `GET /investments?itemId=`: os investimentos do item. */
+  listInvestments(itemId: string): Promise<readonly IProviderInvestment[]>;
   /**
    * Apaga o item no provedor: a Pluggy descarta os dados dele e revoga o
    * consentimento do Open Finance quando cabe. Um item que já não existe

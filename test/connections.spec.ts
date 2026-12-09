@@ -13,6 +13,8 @@ import { type FakeOpenFinanceProvider } from '@infrastructure/open-finance/fake-
 import { ConnectionModel } from '@infrastructure/database/models/m-connection';
 import { MovementModel } from '@infrastructure/database/models/m-movement';
 import { AccountModel } from '@infrastructure/database/models/m-account';
+import { InvestmentModel } from '@infrastructure/database/models/m-investment';
+import { type IProviderInvestment } from '@domain/open-finance/i-open-finance-provider';
 import { clearDatabase, startInMemoryMongo, stopInMemoryMongo } from './helpers/in-memory-mongo';
 import { createOwner } from './helpers/owner';
 import { bearer } from './helpers/session';
@@ -356,7 +358,12 @@ describe('conexões e sync', () => {
       const id = await connected();
       provider.updateItem(SANDBOX.itemId, {
         executionStatus: 'PARTIAL_SUCCESS',
-        productsUpdated: { accounts: true, creditCards: true, transactions: false },
+        productsUpdated: {
+          accounts: true,
+          creditCards: true,
+          transactions: false,
+          investments: false,
+        },
       });
       provider.calls.length = 0;
 
@@ -372,7 +379,12 @@ describe('conexões e sync', () => {
       const id = await connected();
       provider.updateItem(SANDBOX.itemId, {
         executionStatus: 'PARTIAL_SUCCESS',
-        productsUpdated: { accounts: true, creditCards: false, transactions: true },
+        productsUpdated: {
+          accounts: true,
+          creditCards: false,
+          transactions: true,
+          investments: true,
+        },
       });
       provider.calls.length = 0;
 
@@ -445,6 +457,74 @@ describe('conexões e sync', () => {
       expect(failed.status).toBe(500);
       const stored = await ConnectionModel.findById(id).lean();
       expect(stored?.lastSyncError).toBe('A sincronização falhou. Tente de novo em instantes.');
+    });
+
+    describe('investimentos', () => {
+      const investment = (overrides: Partial<IProviderInvestment>): IProviderInvestment => ({
+        id: 'inv-1',
+        name: 'CDB Banco',
+        type: 'FIXED_INCOME',
+        subtype: 'CDB',
+        status: 'ACTIVE',
+        balance: 1_000.5,
+        currencyCode: 'BRL',
+        dueDate: '2028-01-10',
+        issuer: 'Banco',
+        ...overrides,
+      });
+
+      async function wealth(): Promise<{ investmentsCents: number; netCents: number }> {
+        const response = await request(app).get('/api/dashboard').set('authorization', auth);
+        return (response.body as { wealth: { investmentsCents: number; netCents: number } }).wealth;
+      }
+
+      it('grava os investimentos e soma no patrimônio só os que não foram resgatados', async () => {
+        const id = await connected();
+        const before = await wealth();
+        provider.setInvestments(SANDBOX.itemId, [
+          investment({}),
+          investment({ id: 'inv-2', status: 'TOTAL_WITHDRAWAL', balance: 0 }),
+          investment({ id: 'inv-3', currencyCode: 'USD', balance: 99 }),
+        ]);
+
+        expect((await sync(id)).status).toBe(200);
+
+        expect(await InvestmentModel.countDocuments()).toBe(3);
+        const after = await wealth();
+        expect(after.investmentsCents).toBe(100_050);
+        expect(after.netCents - before.netCents).toBe(100_050);
+      });
+
+      it('o que o banco deixa de mandar sai, e o saldo é o de agora', async () => {
+        const id = await connected();
+        provider.setInvestments(SANDBOX.itemId, [investment({}), investment({ id: 'inv-2' })]);
+        await sync(id);
+
+        provider.setInvestments(SANDBOX.itemId, [investment({ balance: 10 })]);
+        await sync(id);
+
+        const stored = await InvestmentModel.find().lean();
+        expect(stored.map((i) => [i.providerInvestmentId, i.balanceCents])).toEqual([
+          ['inv-1', 1_000],
+        ]);
+      });
+
+      it('a Pluggy fora do ar nos investimentos não derruba o sync e fica o de antes', async () => {
+        const id = await connected();
+        provider.setInvestments(SANDBOX.itemId, [investment({})]);
+        await sync(id);
+        jest
+          .spyOn(provider, 'listInvestments')
+          .mockRejectedValueOnce(
+            new ProviderUnavailableError('Não foi possível falar com a Pluggy'),
+          );
+
+        const response = await sync(id);
+
+        expect(response.status).toBe(200);
+        expect(response.body.summary.notice).toMatch(/os investimentos/);
+        expect(await InvestmentModel.countDocuments()).toBe(1);
+      });
     });
 
     it.each(['nao-e-um-id', '64b7f0000000000000000000'])(

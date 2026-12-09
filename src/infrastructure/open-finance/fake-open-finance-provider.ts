@@ -2,6 +2,7 @@ import {
   type IOpenFinanceProvider,
   type IProviderAccount,
   type IProviderBill,
+  type IProviderInvestment,
   type IProviderItem,
   type IProviderTransaction,
   type ITransactionQuery,
@@ -14,6 +15,7 @@ export interface IFakeItemData {
   readonly accounts: readonly IProviderAccount[];
   readonly transactions: readonly IProviderTransaction[];
   readonly bills?: readonly IProviderBill[];
+  readonly investments?: readonly IProviderInvestment[];
 }
 
 /**
@@ -29,6 +31,7 @@ export class FakeOpenFinanceProvider implements IOpenFinanceProvider {
   private readonly accounts = new Map<string, IProviderAccount[]>();
   private readonly transactions = new Map<string, IProviderTransaction>();
   private readonly bills = new Map<string, IProviderBill>();
+  private readonly investments = new Map<string, IProviderInvestment[]>();
   /** Os itens apagados, na ordem, para os testes conferirem a exclusão da conta. */
   readonly deletedItems: string[] = [];
   /** Quantas vezes cada consulta foi feita, para os testes conferirem o incremental. */
@@ -43,6 +46,12 @@ export class FakeOpenFinanceProvider implements IOpenFinanceProvider {
     this.accounts.set(data.item.id, [...data.accounts]);
     for (const transaction of data.transactions) this.upsertTransaction(transaction);
     for (const bill of data.bills ?? []) this.upsertBill(bill);
+    this.investments.set(data.item.id, [...(data.investments ?? [])]);
+  }
+
+  /** Os investimentos que o banco manda agora, no lugar dos de antes. */
+  setInvestments(itemId: string, investments: readonly IProviderInvestment[]): void {
+    this.investments.set(itemId, [...investments]);
   }
 
   /** Uma fatura que o banco fechou (ou corrigiu) entre dois syncs. */
@@ -98,6 +107,10 @@ export class FakeOpenFinanceProvider implements IOpenFinanceProvider {
 
   listBills(accountId: string): Promise<readonly IProviderBill[]> {
     return Promise.resolve([...this.bills.values()].filter((b) => b.accountId === accountId));
+  }
+
+  listInvestments(itemId: string): Promise<readonly IProviderInvestment[]> {
+    return Promise.resolve(this.investments.get(itemId) ?? []);
   }
 
   deleteItem(itemId: string): Promise<void> {
