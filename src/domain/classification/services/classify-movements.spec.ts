@@ -254,6 +254,42 @@ describe('classifyMovements', () => {
       });
     });
 
+    it('o espelho que o banco marca como da mesma pessoa continua sendo o espelho', () => {
+      // `04…` é a categoria do banco para transferência para a mesma pessoa.
+      const sameCategory = { providerCategoryId: '04000000' };
+      const pixOut = movement({
+        id: 'z-pix-out',
+        accountId: 'nubank',
+        amountCents: -200_000,
+        ...sameCategory,
+      });
+      const mirror = movement({
+        id: 'a-mirror',
+        accountId: 'mp',
+        amountCents: 200_000,
+        operationType: 'OUTROS',
+        method: 'OTHER',
+        ...sameCategory,
+      });
+      const pixIn = movement({
+        id: 'b-pix-in',
+        accountId: 'mp',
+        amountCents: 200_000,
+        ...sameCategory,
+      });
+      const reserve = movement({
+        id: 'c-reserve',
+        accountId: 'mp',
+        amountCents: -200_000,
+        operationType: 'TRANSFERENCIA_SALDO_RESERVADO',
+      });
+
+      const of = classify([pixOut, mirror, pixIn, reserve]);
+
+      expect(of(mirror).linkedMovementId).toBe(reserve.id);
+      expect(of(pixOut).linkedMovementId).toBe(pixIn.id);
+    });
+
     it('o espelho precisa ser da mesma conta e do mesmo dia', () => {
       const reserve = movement({
         accountId: 'mp',
