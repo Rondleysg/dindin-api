@@ -371,12 +371,21 @@ export function classifyMovements(
   // mesmo dia. O espelho não é dinheiro entrando nem saindo: os dois se anulam,
   // e ficam fora do par com outras contas.
   const mirrored = new Set<string>();
+  const samePersonFact = (m: IClassifiable): boolean => {
+    const fact = facts.get(m.id);
+    return fact?.classification === 'OWN_TRANSFER' && !fact.lowConfidence;
+  };
   const reserveMoves = movements.filter(
     (m) =>
       m.accountType === 'BANK' && m.operationType === RESERVE_OPERATION && !m.manualClassification,
   );
+  // O banco pode marcar o espelho como transferência para a mesma pessoa:
+  // continua sendo o espelho, e não a outra ponta de um Pix.
   const mirrors = movements.filter(
-    (m) => m.accountType === 'BANK' && m.operationType !== RESERVE_OPERATION && free(m),
+    (m) =>
+      m.accountType === 'BANK' &&
+      m.operationType !== RESERVE_OPERATION &&
+      (free(m) || (!m.manualClassification && samePersonFact(m))),
   );
   for (const { source, target } of pair(
     reserveMoves,
