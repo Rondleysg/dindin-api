@@ -211,6 +211,63 @@ describe('classifyMovements', () => {
       });
     });
 
+    it('a caixinha e o espelho dela se anulam, e o Pix acha a entrada certa', () => {
+      const pixOut = movement({ id: 'z-pix-out', accountId: 'nubank', amountCents: -200_000 });
+      // O espelho tem id menor: sem a regra, o Pix pareava com ele.
+      const mirror = movement({
+        id: 'a-mirror',
+        accountId: 'mp',
+        amountCents: 200_000,
+        operationType: 'OUTROS',
+        method: 'OTHER',
+        description: 'Dinheiro reservado',
+      });
+      const pixIn = movement({ id: 'b-pix-in', accountId: 'mp', amountCents: 200_000 });
+      const reserve = movement({
+        id: 'c-reserve',
+        accountId: 'mp',
+        amountCents: -200_000,
+        operationType: 'TRANSFERENCIA_SALDO_RESERVADO',
+        method: 'OTHER',
+        description: 'Dinheiro reservado Viagem',
+      });
+
+      const of = classify([pixOut, mirror, pixIn, reserve]);
+
+      expect(of(reserve)).toMatchObject({
+        classification: 'OWN_TRANSFER',
+        lowConfidence: false,
+        linkedMovementId: mirror.id,
+      });
+      expect(of(mirror)).toMatchObject({
+        classification: 'OWN_TRANSFER',
+        lowConfidence: false,
+        linkedMovementId: reserve.id,
+      });
+      expect(of(pixOut)).toMatchObject({
+        classification: 'OWN_TRANSFER',
+        linkedMovementId: pixIn.id,
+      });
+      expect(of(pixIn)).toMatchObject({
+        classification: 'OWN_TRANSFER',
+        linkedMovementId: pixOut.id,
+      });
+    });
+
+    it('o espelho precisa ser da mesma conta e do mesmo dia', () => {
+      const reserve = movement({
+        accountId: 'mp',
+        amountCents: -10_000,
+        operationType: 'TRANSFERENCIA_SALDO_RESERVADO',
+      });
+      const otherDay = movement({ accountId: 'mp', amountCents: 10_000, date: '2026-11-11' });
+
+      const of = classify([reserve, otherDay]);
+
+      expect(of(reserve)).toMatchObject({ classification: 'OWN_TRANSFER', linkedMovementId: null });
+      expect(of(otherDay).classification).toBe('UNCLASSIFIED');
+    });
+
     it('o débito que pagou uma fatura não vira transferência', () => {
       const card = cardPayment({ amountCents: 25_000 });
       const out = movement({ accountId: 'a', amountCents: -25_000 });

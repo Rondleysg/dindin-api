@@ -440,6 +440,7 @@ O sync grava, por investimento, o saldo de agora, a taxa (`rate` com `rateType`:
   - do resgatado: o que voltou para a conta, já sem imposto, menos as aplicações. Sem a aplicação no histórico do banco, fica sem lucro.
 - **Extrato**: aplicação e resgate (pela categoria do banco ou pela descrição) só saem de "a revisar" quando o investimento confirma: mesmo valor (o resgate bruto ou o líquido) e até 1 dia de diferença.
 - **Caixinhas**: alguns bancos não mandam a caixinha como investimento, e sim na conta, em `bankData.reservedBalances` (o "saldo reservado" do Open Finance), fora de `balance`. O sync guarda cada uma na conta (`reserves`: nome, saldo e rendimento; `postFixedIndexerPercentage` 1,2 vira `rate` 120) e tira a foto do dia com a chave `reserve:<id>`; a que some entra com zero. Elas somam no patrimônio, junto dos investimentos, e aparecem em `reserves` na aba de investimentos (tipo `RESERVE`).
+  - No extrato, guardar dinheiro na caixinha pode vir em dois lançamentos: o da reserva (`TRANSFERENCIA_SALDO_RESERVADO`) e um espelho de sinal oposto, na mesma conta e no mesmo dia. A classificação pareia os dois entre si (transferência minha, que se anula) antes de parear transferências entre contas.
 
 `GET /api/investments` devolve tudo isso de uma vez, com o eixo `NOW`.
 

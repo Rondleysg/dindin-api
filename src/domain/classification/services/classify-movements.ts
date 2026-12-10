@@ -124,8 +124,10 @@ interface IDetection {
   readonly linkedMovementId: string | null;
 }
 
+/** `operationType` do dinheiro que vai para a caixinha da conta, ou volta dela. */
+const RESERVE_OPERATION = 'TRANSFERENCIA_SALDO_RESERVADO';
 /** `operationType` que é dinheiro meu indo e voltando de aplicação ou reserva. */
-const OWN_MONEY_OPERATIONS = new Set(['RESGATE_APLIC_FINANCEIRA', 'TRANSFERENCIA_SALDO_RESERVADO']);
+const OWN_MONEY_OPERATIONS = new Set(['RESGATE_APLIC_FINANCEIRA', RESERVE_OPERATION]);
 /** `operationType` de entrada que é receita, sem dúvida. */
 const INCOME_OPERATIONS = new Set([
   'FOLHA_PAGAMENTO',
@@ -364,6 +366,28 @@ export function classifyMovements(
     !recognized.has(movement.id) &&
     !suggestedLoans.has(movement.id);
 
+  // Caixinha: ao guardar (ou tirar) dinheiro, o banco manda o movimento da
+  // reserva e um espelho de mesmo valor e sinal oposto, na mesma conta e no
+  // mesmo dia. O espelho não é dinheiro entrando nem saindo: os dois se anulam,
+  // e ficam fora do par com outras contas.
+  const mirrored = new Set<string>();
+  const reserveMoves = movements.filter(
+    (m) =>
+      m.accountType === 'BANK' && m.operationType === RESERVE_OPERATION && !m.manualClassification,
+  );
+  const mirrors = movements.filter(
+    (m) => m.accountType === 'BANK' && m.operationType !== RESERVE_OPERATION && free(m),
+  );
+  for (const { source, target } of pair(
+    reserveMoves,
+    mirrors,
+    (reserve, mirror) => reserve.accountId === mirror.accountId && reserve.date === mirror.date,
+  )) {
+    facts.set(source.id, { ...high('OWN_TRANSFER'), linkedMovementId: target.id });
+    facts.set(target.id, { ...high('OWN_TRANSFER'), linkedMovementId: source.id });
+    mirrored.add(source.id).add(target.id);
+  }
+
   // Pagamento de fatura: o crédito no cartão acha o débito de mesmo valor na conta.
   const cardPayments = movements.filter(
     (m) => facts.get(m.id)?.classification === 'CARD_BILL_PAYMENT',
@@ -405,10 +429,14 @@ export function classifyMovements(
   };
   const outs = [
     ...bankDebits.filter((m) => !pairs.has(m.id)),
-    ...movements.filter((m) => m.amountCents < 0 && samePerson(m)),
+    ...movements.filter((m) => m.amountCents < 0 && samePerson(m) && !mirrored.has(m.id)),
   ];
   const ins = movements.filter(
-    (m) => m.accountType === 'BANK' && m.amountCents > 0 && (free(m) || samePerson(m)),
+    (m) =>
+      m.accountType === 'BANK' &&
+      m.amountCents > 0 &&
+      !mirrored.has(m.id) &&
+      (free(m) || samePerson(m)),
   );
   for (const { source, target, days } of pair(
     outs,
