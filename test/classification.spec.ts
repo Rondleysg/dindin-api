@@ -526,6 +526,7 @@ describe('classificação, categorias e regras', () => {
       expect(created.body.movement).toMatchObject({
         date: '2026-12-05',
         isManual: true,
+        time: null,
         annotation: { classification: 'EXPENSE', categoryId: food, categorySource: 'MANUAL' },
       });
       expect((await accounts()).find((a) => a.id === account.id)?.balanceCents).toBe(7_500);

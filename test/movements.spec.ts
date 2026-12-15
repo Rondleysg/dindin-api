@@ -64,7 +64,12 @@ describe('GET /api/movements', () => {
     const { items } = (await list({ status: 'PENDING' })).body as IListBody;
 
     expect(items).toEqual([
-      expect.objectContaining({ date: '2026-12-07', status: 'PENDING', amountCents: -4250 }),
+      expect.objectContaining({
+        date: '2026-12-07',
+        time: '23:30',
+        status: 'PENDING',
+        amountCents: -4250,
+      }),
     ]);
   });
 
