@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_LABEL_LENGTH } from '@domain/movement/entity/purchase-label';
 import { isCivilDate } from '@shared/time/civil-date';
 import { MOVEMENT_STATUSES } from '@domain/movement/entity/movement';
 import { CLASSIFICATIONS } from '@domain/classification/entity/annotation';
@@ -142,3 +143,17 @@ export const createManualMovementSchema = z.object({
   loanId: objectId.optional(),
 });
 export type ICreateManualMovementBody = z.infer<typeof createManualMovementSchema>;
+
+/** O apelido: um nome curto que eu entendo; `null` volta ao nome do banco. */
+export const labelSchema = z
+  .object({
+    label: z
+      .string()
+      .trim()
+      .min(1, 'Escreva o apelido, ou mande null para tirar')
+      .max(MAX_LABEL_LENGTH, `No máximo ${MAX_LABEL_LENGTH} letras`)
+      .nullable(),
+  })
+  .strict();
+
+export type ILabelBody = z.infer<typeof labelSchema>;

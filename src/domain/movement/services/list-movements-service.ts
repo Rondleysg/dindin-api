@@ -74,6 +74,7 @@ export class ListMovementsService {
             key: purchase.key,
             totalInstallments: purchase.totalInstallments,
             estimatedTotalCents: purchase.estimatedTotalCents,
+            label: purchase.label,
           },
           split: purchase.split,
         });

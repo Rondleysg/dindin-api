@@ -1,5 +1,6 @@
 import { type Request, type RequestHandler, type Response, type Router } from 'express';
 import { type ListMovementsService } from '@domain/movement/services/list-movements-service';
+import { type LabelService } from '@domain/movement/services/label-service';
 import { type ManualMovementService } from '@domain/movement/services/manual-movement-service';
 import { type SummarizeMovementsService } from '@domain/movement/services/summarize-movements-service';
 import { type AnnotateMovementService } from '@domain/classification/services/annotate-movement-service';
@@ -11,6 +12,8 @@ import {
   type IAnnotateMovementBody,
   type IBulkAnnotateBody,
   type ICreateManualMovementBody,
+  type ILabelBody,
+  labelSchema,
   type IListMovementsQuery,
   listMovementsQuerySchema,
   summarizeMovementsQuerySchema,
@@ -23,6 +26,7 @@ export interface IMovementControllerDeps {
   readonly summarizeMovementsService: SummarizeMovementsService;
   readonly annotateMovementService: AnnotateMovementService;
   readonly manualMovementService: ManualMovementService;
+  readonly labelService: LabelService;
   readonly authMiddleware: RequestHandler;
 }
 
@@ -63,6 +67,7 @@ export class MovementController implements IController {
       validateBody(annotateMovementSchema),
       this.annotate,
     );
+    router.put('/movements/:id/label', authMiddleware, validateBody(labelSchema), this.setLabel);
     router.delete('/movements/:id', authMiddleware, this.remove);
   }
 
@@ -99,6 +104,14 @@ export class MovementController implements IController {
   private readonly annotateMany = async (req: Request, res: Response): Promise<void> => {
     const { ids, ...input } = req.body as IBulkAnnotateBody;
     res.status(200).json(await this.deps.annotateMovementService.executeMany(ids, input));
+  };
+
+  private readonly setLabel = async (
+    req: Request<{ id: string }>,
+    res: Response,
+  ): Promise<void> => {
+    const { label } = req.body as ILabelBody;
+    res.status(200).json({ label: await this.deps.labelService.set(req.params.id, label) });
   };
 
   private readonly remove = async (req: Request<{ id: string }>, res: Response): Promise<void> => {

@@ -75,6 +75,11 @@ export interface IManualAnnotation {
   readonly split: readonly IShare[] | null;
   /** As partes de um recebimento dividido (`COLLECTION`). */
   readonly allocations: readonly IAllocation[] | null;
+  /**
+   * O apelido de um movimento solto. O de uma parcela mora na compra
+   * (`IPurchaseLabel`), para valer para todas.
+   */
+  readonly label?: string | null;
 }
 
 /** Prefixo do `providerTransactionId` de um lançamento que eu digitei. */
@@ -149,6 +154,8 @@ export interface IMovementView {
   readonly purchase: IMovementPurchaseView | null;
   /** As partes de um recebimento dividido; `null` fora dele. */
   readonly allocations: readonly IAllocation[] | null;
+  /** O nome que eu dei: o dele, ou o da compra de que ele é parcela. `null` = o do banco. */
+  readonly label: string | null;
 }
 
 export interface IMovementPurchaseView {
@@ -156,6 +163,8 @@ export interface IMovementPurchaseView {
   readonly totalInstallments: number;
   /** No sinal do lançamento. */
   readonly estimatedTotalCents: number;
+  /** O apelido da compra, que vale para todas as parcelas. */
+  readonly label?: string | null;
 }
 
 /**
@@ -198,6 +207,7 @@ export function toMovementView(
     purchase,
     allocations:
       movement.annotation?.classification === 'COLLECTION' ? movement.manual.allocations : null,
+    label: purchase ? (purchase.label ?? null) : (movement.manual.label ?? null),
   };
 }
 

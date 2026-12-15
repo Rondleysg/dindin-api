@@ -3,6 +3,7 @@ import { toCivilDate } from '@shared/time/civil-date';
 import { defaultAnnotation } from '@domain/classification/entity/annotation';
 import { type IMovement, movementSplitOf, toMovementView } from '@domain/movement/entity/movement';
 import { type IPurchaseSplit, type ISplitView } from '@domain/person/entity/share';
+import { type IPurchaseLabelRepository } from '@domain/movement/repository/i-purchase-label-repository';
 import { type IPurchaseSplitRepository } from '@domain/person/repository/i-purchase-split-repository';
 import { type IMovementRepository } from '@domain/movement/repository/i-movement-repository';
 import {
@@ -105,6 +106,7 @@ function purchaseViewOf(
   purchase: IPurchase,
   cycles: readonly IBillCycle[],
   split: IPurchaseSplit | undefined,
+  label: string | undefined,
 ): IPurchaseView {
   const monthOf = new Map<string, string>();
   for (const cycle of cycles) for (const id of cycle.movementIds) monthOf.set(id, cycle.month);
@@ -141,6 +143,7 @@ function purchaseViewOf(
       Math.max(0, missing) * last.amountCents,
     installments,
     split: purchaseSplitView(split),
+    label: label ?? null,
   };
 }
 
@@ -155,6 +158,8 @@ export class CardService {
       readonly billRepository: IBillRepository;
       readonly movementRepository: IMovementRepository;
       readonly purchaseSplitRepository: IPurchaseSplitRepository;
+      /** Sem ele, nenhuma compra tem apelido. */
+      readonly purchaseLabelRepository?: IPurchaseLabelRepository;
       /** As assinaturas do cartão que ainda vão cobrar. */
       readonly expectedChargesOf?: (accountId: string) => Promise<readonly IExpectedCharge[]>;
       readonly today?: () => string;
@@ -189,9 +194,12 @@ export class CardService {
     for (const purchase of result.purchases) {
       for (const i of purchase.installments) purchaseOf.set(i.movementId, purchase);
     }
-    const splits = await this.splitsOf(card.id);
+    const [splits, labels] = await Promise.all([this.splitsOf(card.id), this.labelsOf(card.id)]);
     const views = new Map(
-      result.purchases.map((p) => [p.key, purchaseViewOf(p, result.cycles, splits.get(p.key))]),
+      result.purchases.map((p) => [
+        p.key,
+        purchaseViewOf(p, result.cycles, splits.get(p.key), labels.get(p.key)),
+      ]),
     );
     const byId = new Map(movements.map((m) => [m.id, m]));
     const items: IBillItemView[] = [
@@ -211,6 +219,7 @@ export class CardService {
                     key: view.key,
                     totalInstallments: view.totalInstallments,
                     estimatedTotalCents: view.estimatedTotalCents,
+                    label: view.label,
                   }
                 : null,
             ),
@@ -221,6 +230,7 @@ export class CardService {
         kind: 'PROJECTED' as const,
         purchaseKey: p.purchaseKey,
         description: p.description,
+        label: views.get(p.purchaseKey)?.label ?? null,
         amountCents: p.amountCents,
         installment: { number: p.number, total: p.total },
       })),
@@ -251,9 +261,10 @@ export class CardService {
   async scheduleOf(accountId: string): Promise<ICardSchedule | null> {
     const card = (await this.cards()).find((account) => account.id === accountId);
     if (!card) return null;
-    const [{ result, movements }, splits] = await Promise.all([
+    const [{ result, movements }, splits, labels] = await Promise.all([
       this.cyclesOf(card),
       this.splitsOf(card.id),
+      this.labelsOf(card.id),
     ]);
     const dueDateOfMonth = new Map(result.cycles.map((c) => [c.month, c.dueDate]));
     const dueDateOfMovement = new Map(movements.map((m) => [m.id, m.date]));
@@ -268,7 +279,9 @@ export class CardService {
       accountId: card.id,
       dueDateOfMovement,
       dueDateOfMonth,
-      purchases: result.purchases.map((p) => purchaseViewOf(p, result.cycles, splits.get(p.key))),
+      purchases: result.purchases.map((p) =>
+        purchaseViewOf(p, result.cycles, splits.get(p.key), labels.get(p.key)),
+      ),
       purchaseKeyOf,
     };
   }
@@ -276,6 +289,11 @@ export class CardService {
   private async splitsOf(accountId: string): Promise<Map<string, IPurchaseSplit>> {
     const splits = await this.deps.purchaseSplitRepository.listByAccount(accountId);
     return new Map(splits.map((split) => [split.purchaseKey, split]));
+  }
+
+  private async labelsOf(accountId: string): Promise<Map<string, string>> {
+    const labels = (await this.deps.purchaseLabelRepository?.listByAccount(accountId)) ?? [];
+    return new Map(labels.map((label) => [label.purchaseKey, label.label]));
   }
 
   private async cards(): Promise<readonly IAccountWithInstitution[]> {

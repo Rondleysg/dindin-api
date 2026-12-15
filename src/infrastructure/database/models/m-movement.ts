@@ -44,6 +44,8 @@ const manualSchema = new Schema(
     split: { type: [shareSchema], default: null },
     // As partes de um recebimento dividido (`COLLECTION`).
     allocations: { type: [allocationSchema], default: null },
+    // O nome que eu dei ao lançamento solto. O da parcela mora na compra.
+    label: { type: String, default: null },
   },
   { _id: false },
 );

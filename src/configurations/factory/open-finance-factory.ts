@@ -34,10 +34,12 @@ import { MonthSummaryService } from '@domain/dashboard/services/month-summary-se
 import { RecurrenceRepository } from '@infrastructure/database/repositories/recurrence-repository';
 import { PersonService } from '@domain/person/services/person-service';
 import { SplitService } from '@domain/person/services/split-service';
+import { LabelService } from '@domain/movement/services/label-service';
 import { SettingsService } from '@domain/person/services/settings-service';
 import { PersonRepository } from '@infrastructure/database/repositories/person-repository';
 import { SettingsRepository } from '@infrastructure/database/repositories/settings-repository';
 import { PurchaseSplitRepository } from '@infrastructure/database/repositories/purchase-split-repository';
+import { PurchaseLabelRepository } from '@infrastructure/database/repositories/purchase-label-repository';
 import { ConnectionRepository } from '@infrastructure/database/repositories/connection-repository';
 import { AccountRepository } from '@infrastructure/database/repositories/account-repository';
 import { MovementRepository } from '@infrastructure/database/repositories/movement-repository';
@@ -114,6 +116,7 @@ export function createOpenFinanceModule(deps: {
   const personRepository = new PersonRepository();
   const settingsRepository = new SettingsRepository();
   const purchaseSplitRepository = new PurchaseSplitRepository();
+  const purchaseLabelRepository = new PurchaseLabelRepository();
   const recurrenceRepository = new RecurrenceRepository();
   const loanRepository = new LoanRepository();
 
@@ -162,6 +165,7 @@ export function createOpenFinanceModule(deps: {
     billRepository,
     movementRepository,
     purchaseSplitRepository,
+    purchaseLabelRepository,
     expectedChargesOf: (accountId) => recurrenceService.expectedChargesOf(accountId),
   });
   const personService = new PersonService({
@@ -236,6 +240,7 @@ export function createOpenFinanceModule(deps: {
         loanRepository,
         reclassifyService,
       }),
+      labelService: new LabelService({ movementRepository, purchaseLabelRepository, cardService }),
       authMiddleware,
     }),
     new CategoryController({

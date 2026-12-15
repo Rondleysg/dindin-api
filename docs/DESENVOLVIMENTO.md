@@ -157,15 +157,16 @@ A numeração das etapas é única para este repositório e o [dindin-web](https
 
 ### O que a etapa 5 entregou
 
-| Rota                              | O que faz                                                                                            |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `GET /api/people`                 | As pessoas, com o saldo de cada uma                                                                  |
-| `POST /api/people`                | Cria uma pessoa (`name`, `openingBalanceCents` opcional)                                             |
-| `GET /api/people/:id`             | A pessoa, o saldo, a agenda (a parte dela em cada parcela, com o vencimento) e os recebimentos       |
-| `PATCH /api/people/:id`           | Renomeia, muda o saldo inicial, arquiva (só com saldo zero) ou desarquiva                            |
-| `PUT /api/movements/:id/split`    | O rateio de um gasto: `shares: [{ personId, amountCents }]`, com `personId: null` para a minha parte |
-| `DELETE /api/movements/:id/split` | Tira o rateio                                                                                        |
-| `GET` e `PATCH /api/settings`     | A data de início do saldo das pessoas (`startDate`, ou `null` para contar tudo)                      |
+| Rota                              | O que faz                                                                                                              |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/people`                 | As pessoas, com o saldo de cada uma                                                                                    |
+| `POST /api/people`                | Cria uma pessoa (`name`, `openingBalanceCents` opcional)                                                               |
+| `GET /api/people/:id`             | A pessoa, o saldo, a agenda (a parte dela em cada parcela, com o vencimento) e os recebimentos                         |
+| `PATCH /api/people/:id`           | Renomeia, muda o saldo inicial, arquiva (só com saldo zero) ou desarquiva                                              |
+| `PUT /api/movements/:id/split`    | O rateio de um gasto: `shares: [{ personId, amountCents }]`, com `personId: null` para a minha parte                   |
+| `DELETE /api/movements/:id/split` | Tira o rateio                                                                                                          |
+| `PUT /api/movements/:id/label`    | O apelido de um lançamento (`label`, ou `null` para voltar ao nome do banco). Numa parcela, vale para a compra inteira |
+| `GET` e `PATCH /api/settings`     | A data de início do saldo das pessoas (`startDate`, ou `null` para contar tudo)                                        |
 
 **O mês de cada pessoa** (`month`, em `GET /api/people` e `GET /api/people/:id`, com `?month=AAAA-MM`; sem ele, o mês atual) diz quanto cobrar e por quê (`buildPersonMonth`):
 
@@ -173,6 +174,8 @@ A numeração das etapas é única para este repositório e o [dindin-web](https
 - nos empréstimos de pé, entra o que falta de cada parcela que vence até o fim do mês. O dado como perdido fica de fora;
 - `toChargeCents` = `dueCents` (vence no mês e ainda não venceu) + `overdueCents` (venceu antes do mês ou antes de hoje). `items` lista cada linha para a pessoa conferir;
 - o crédito do rateio (`creditCents`) não abate o empréstimo.
+
+**O apelido** troca, na tela e na cobrança das pessoas, o nome que o banco escreve ("MP*MERCADOLIV OSASCO BR") por um que eu entendo ("caixa de som"). Como o rateio, mora no lançamento solto (`manual.label`) ou na compra parcelada (`purchase_labels`, pela chave da compra), e vale para todas as parcelas, inclusive as projetadas. O nome do banco continua guardado: o apelido só aparece no lugar dele, como `label` nas views e como a descrição da agenda das pessoas.
 
 **O rateio é uma anotação, e é editável.** A fatura vem do banco; o rateio só mexe no saldo das pessoas, que não é guardado: sai, a cada leitura, do saldo inicial, dos rateios e dos recebimentos. Mudar um rateio muda o saldo na hora e não toca na fatura.
 
