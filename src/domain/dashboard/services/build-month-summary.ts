@@ -18,6 +18,11 @@ export interface ISummaryMovement {
   readonly amountCents: number;
   readonly classification: IClassification;
   readonly categoryId: string | null;
+  /**
+   * Num Pix dividido (`COLLECTION`): quanto foi para empréstimos e quanto
+   * sobrou, que conta como receita. A parte das pessoas vem em `repayments`.
+   */
+  readonly collection?: { readonly loansCents: number; readonly leftoverCents: number };
 }
 
 export interface ISummaryBill {
@@ -185,9 +190,9 @@ export function buildMonthSummary(input: IMonthSummaryInput): IMonthSummary {
   const inMonth = (date: string): boolean => monthOf(date) === month && counts(date);
   const movements = input.movements.filter((m) => inMonth(m.date));
 
-  const incomeReceived = sum(
-    movements.filter((m) => m.classification === 'INCOME').map((m) => m.amountCents),
-  );
+  const incomeReceived =
+    sum(movements.filter((m) => m.classification === 'INCOME').map((m) => m.amountCents)) +
+    sum(movements.map((m) => m.collection?.leftoverCents ?? 0));
   const unclassifiedIn = movements.filter(
     (m) => m.classification === 'UNCLASSIFIED' && m.amountCents > 0,
   );
@@ -235,9 +240,9 @@ export function buildMonthSummary(input: IMonthSummaryInput): IMonthSummary {
     input.repayments.filter((r) => inMonth(r.date)).map((r) => r.amountCents),
   );
 
-  const loansReceived = sum(
-    movements.filter((m) => m.classification === 'LOAN_REPAYMENT').map((m) => m.amountCents),
-  );
+  const loansReceived =
+    sum(movements.filter((m) => m.classification === 'LOAN_REPAYMENT').map((m) => m.amountCents)) +
+    sum(movements.map((m) => m.collection?.loansCents ?? 0));
   // O empréstimo dado no cartão já sai na fatura: aqui, só o que saiu da conta.
   const loansLent = sum(
     movements

@@ -351,7 +351,10 @@ export function createDindinMcpServer(deps: IDindinMcpDeps): McpServer {
         'Muda a classificação de um lançamento (gasto, receita, transferência entre contas…). `AUTO` volta para a automática.',
       inputSchema: z.object({
         movementId: objectId,
-        classification: z.union([z.enum(CLASSIFICATIONS), z.literal('AUTO')]),
+        classification: z.union([
+          z.enum(CLASSIFICATIONS).exclude(['COLLECTION']),
+          z.literal('AUTO'),
+        ]),
       }),
       annotations: ANNOTATES,
     },

@@ -1,3 +1,4 @@
+import { allocationsOf } from '@domain/classification/entity/allocation';
 import { BusinessError, NotFoundError } from '@shared/errors';
 import { toCivilDate } from '@shared/time/civil-date';
 import { defaultAnnotation } from '@domain/classification/entity/annotation';
@@ -263,18 +264,23 @@ export class PersonService {
     }
     const repayments = new Map<string, IRepayment[]>();
     for (const movement of repaymentMovements) {
-      const personId = movement.annotation?.personId;
-      if (!personId) continue;
-      repayments.set(personId, [
-        ...(repayments.get(personId) ?? []),
-        {
-          movementId: movement.id,
-          personId,
-          date: movement.date,
-          amountCents: movement.amountCents,
-          description: movement.description,
-        },
-      ]);
+      const split = movement.annotation?.classification === 'COLLECTION';
+      // Um Pix dividido entra em cada pessoa só com a parte dela.
+      for (const allocation of allocationsOf(movement)) {
+        if (allocation.kind !== 'PERSON') continue;
+        const { personId } = allocation;
+        repayments.set(personId, [
+          ...(repayments.get(personId) ?? []),
+          {
+            movementId: movement.id,
+            personId,
+            date: movement.date,
+            amountCents: allocation.amountCents,
+            description: movement.description,
+            receivedCents: split ? movement.amountCents : null,
+          },
+        ]);
+      }
     }
     return {
       entries,

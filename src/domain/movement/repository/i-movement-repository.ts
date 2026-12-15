@@ -1,3 +1,4 @@
+import { type IAllocation } from '@domain/classification/entity/allocation';
 import {
   type IManualAnnotation,
   type IMovement,
@@ -37,6 +38,7 @@ export interface IManualPatch {
   readonly category?: { readonly categoryId: string | null } | null;
   readonly person?: { readonly personId: string | null } | null;
   readonly loan?: { readonly loanId: string | null } | null;
+  readonly allocations?: readonly IAllocation[] | null;
 }
 
 export interface INewManualMovement {

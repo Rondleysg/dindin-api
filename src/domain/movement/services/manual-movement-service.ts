@@ -98,6 +98,7 @@ export class ManualMovementService {
           person: input.personId ? { personId: input.personId } : null,
           loan: input.loanId ? { loanId: input.loanId } : null,
           split: null,
+          allocations: null,
         },
       },
       now,

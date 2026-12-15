@@ -1,3 +1,4 @@
+import { type IAllocation } from '@domain/classification/entity/allocation';
 import { randomUUID } from 'node:crypto';
 import { isValidObjectId, Types, type AnyBulkWriteOperation } from 'mongoose';
 import {
@@ -52,6 +53,34 @@ interface IAnnotationRecord extends Omit<
   split?: IShareRecord[] | null;
 }
 
+interface IAllocationRecord {
+  kind: IAllocation['kind'];
+  loanId?: IId | null;
+  personId?: IId | null;
+  amountCents: number;
+}
+
+function toAllocations(records: readonly IAllocationRecord[]): IAllocation[] {
+  return records.map((record) =>
+    record.kind === 'LOAN'
+      ? { kind: 'LOAN', loanId: idOrNull(record.loanId) ?? '', amountCents: record.amountCents }
+      : {
+          kind: 'PERSON',
+          personId: idOrNull(record.personId) ?? '',
+          amountCents: record.amountCents,
+        },
+  );
+}
+
+function toAllocationRecords(allocations: readonly IAllocation[]): Record<string, unknown>[] {
+  return allocations.map((allocation) => ({
+    kind: allocation.kind,
+    loanId: allocation.kind === 'LOAN' ? new Types.ObjectId(allocation.loanId) : null,
+    personId: allocation.kind === 'PERSON' ? new Types.ObjectId(allocation.personId) : null,
+    amountCents: allocation.amountCents,
+  }));
+}
+
 interface IShareRecord {
   personId: IId | null;
   amountCents: number;
@@ -70,6 +99,7 @@ interface IMovementRecord extends Omit<IMovementFacts, 'installment' | 'provider
     person?: { personId?: IId | null } | null;
     loan?: { loanId?: IId | null } | null;
     split?: IShareRecord[] | null;
+    allocations?: IAllocationRecord[] | null;
   } | null;
   annotation?: IAnnotationRecord | null;
   deletedAt: Date | null;
@@ -144,6 +174,7 @@ function toMovement(record: IMovementRecord): IMovement {
       person: record.manual?.person ? { personId: idOrNull(record.manual.person.personId) } : null,
       loan: record.manual?.loan ? { loanId: idOrNull(record.manual.loan.loanId) } : null,
       split: record.manual?.split ? toShares(record.manual.split) : null,
+      allocations: record.manual?.allocations ? toAllocations(record.manual.allocations) : null,
     },
     annotation: record.annotation ? toAnnotation(record.annotation) : null,
     deletedAt: record.deletedAt ?? null,
@@ -409,6 +440,9 @@ export class MovementRepository implements IMovementRepository {
     if (patch.loan !== undefined) {
       set['manual.loan'] = patch.loan ? { loanId: objectIdOrNull(patch.loan.loanId) } : null;
     }
+    if (patch.allocations !== undefined) {
+      set['manual.allocations'] = patch.allocations ? toAllocationRecords(patch.allocations) : null;
+    }
     if (Object.keys(set).length === 0) return;
     await MovementModel.updateMany(
       { _id: { $in: validObjectIds(ids) }, deletedAt: null },
@@ -443,8 +477,10 @@ export class MovementRepository implements IMovementRepository {
   async listRepayments(): Promise<readonly IMovement[]> {
     const records = await MovementModel.find({
       deletedAt: null,
-      'annotation.classification': 'PERSON_REPAYMENT',
-      'annotation.personId': { $ne: null },
+      $or: [
+        { 'annotation.classification': 'PERSON_REPAYMENT', 'annotation.personId': { $ne: null } },
+        { 'annotation.classification': 'COLLECTION', 'manual.allocations.kind': 'PERSON' },
+      ],
     }).lean<IMovementRecord[]>();
     return records.map(toMovement);
   }
@@ -452,16 +488,23 @@ export class MovementRepository implements IMovementRepository {
   async listLoanMovements(): Promise<readonly IMovement[]> {
     const records = await MovementModel.find({
       deletedAt: null,
-      'annotation.loanId': { $ne: null },
+      $or: [
+        { 'annotation.loanId': { $ne: null } },
+        { 'annotation.classification': 'COLLECTION', 'manual.allocations.kind': 'LOAN' },
+      ],
     }).lean<IMovementRecord[]>();
     return records.map(toMovement);
   }
 
   async countByLoan(loanId: string): Promise<number> {
     if (!isValidObjectId(loanId)) return 0;
+    const id = new Types.ObjectId(loanId);
     return MovementModel.countDocuments({
       deletedAt: null,
-      'annotation.loanId': new Types.ObjectId(loanId),
+      $or: [
+        { 'annotation.loanId': id },
+        { 'annotation.classification': 'COLLECTION', 'manual.allocations.loanId': id },
+      ],
     });
   }
 
@@ -503,6 +546,7 @@ export class MovementRepository implements IMovementRepository {
           : null,
         loan: movement.manual.loan ? { loanId: objectIdOrNull(movement.manual.loan.loanId) } : null,
         split: null,
+        allocations: null,
       },
     });
     return toMovement(record.toObject<IMovementRecord>());
