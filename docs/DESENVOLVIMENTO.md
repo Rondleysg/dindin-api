@@ -392,6 +392,11 @@ A regra é a do Contaí, num usuário só e com datas civis (`src/domain/loan/`)
   - Uma parcela marcada à mão sem empréstimo acha o empréstimo pelo texto; sem nenhum, fica em "a revisar".
 - **Recebimentos anteriores** (`priorPayments`, data e valor): o que foi recebido antes do Dindin, copiado de onde era anotado. Contam como parcelas recebidas, mas não têm lançamento. O reconhecimento só começa no dia seguinte ao último deles, para o Pix daquela época não ser contado duas vezes.
 - **Lucro realizado proporcional**: cada real recebido carrega a fração de lucro do contrato; o que passar do total é lucro puro.
+- **Pix dividido** (`COLLECTION`): quem paga quase nunca é o devedor, e um Pix pode pagar parcelas de mais de um empréstimo e a dívida de uma pessoa. A correção manual guarda as partes em `manual.allocations` (empréstimo ou pessoa, cada uma com o seu valor), e o movimento vira `COLLECTION`.
+  - `allocationsOf` é o único jeito de ler as partes: no `COLLECTION`, as guardadas; na parcela e no recebimento de pessoa, uma parte com o valor inteiro.
+  - Cada empréstimo e cada pessoa contam só a sua parte. O que sobra das partes conta como receita do mês.
+  - A soma das partes nunca passa do valor recebido. Só vale em entrada, e não vira regra.
+  - Escolher outra classificação ou outra pessoa desfaz a divisão.
 
 | Rota                                       | O que faz                                                                                     |
 | ------------------------------------------ | --------------------------------------------------------------------------------------------- |

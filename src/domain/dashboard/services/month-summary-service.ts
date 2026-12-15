@@ -1,3 +1,4 @@
+import { allocationsOf, leftoverOf } from '@domain/classification/entity/allocation';
 import { addDays, addMonthsToMonth, monthOf, toCivilDate } from '@shared/time/civil-date';
 import { defaultAnnotation } from '@domain/classification/entity/annotation';
 import { type ICategoryRepository } from '@domain/classification/repository/i-category-repository';
@@ -161,6 +162,16 @@ export class MonthSummaryService {
         amountCents: m.amountCents,
         classification: annotation.classification,
         categoryId: annotation.categoryId,
+        ...(annotation.classification === 'COLLECTION'
+          ? {
+              collection: {
+                loansCents: allocationsOf(m)
+                  .filter((a) => a.kind === 'LOAN')
+                  .reduce((total, a) => total + a.amountCents, 0),
+                leftoverCents: leftoverOf(m),
+              },
+            }
+          : {}),
       };
     });
     const activePeople = people.filter((p) => !p.archived);

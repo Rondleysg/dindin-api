@@ -15,6 +15,16 @@ const shareSchema = new Schema(
   { _id: false },
 );
 
+const allocationSchema = new Schema(
+  {
+    kind: { type: String, enum: ['LOAN', 'PERSON'], required: true },
+    loanId: { type: Types.ObjectId, default: null },
+    personId: { type: Types.ObjectId, default: null },
+    amountCents: { type: Number, required: true },
+  },
+  { _id: false },
+);
+
 const manualSchema = new Schema(
   {
     classification: { type: String, enum: CLASSIFICATIONS, default: null },
@@ -32,6 +42,8 @@ const manualSchema = new Schema(
     },
     // `null` = sem rateio. Pessoa `null` = a minha parte.
     split: { type: [shareSchema], default: null },
+    // As partes de um recebimento dividido (`COLLECTION`).
+    allocations: { type: [allocationSchema], default: null },
   },
   { _id: false },
 );
@@ -88,6 +100,9 @@ const movementSchema = new Schema(
 movementSchema.index({ deletedAt: 1, date: -1, occurredAt: -1, _id: -1 });
 movementSchema.index({ accountId: 1, deletedAt: 1, date: -1 });
 movementSchema.index({ needsReview: 1, deletedAt: 1, date: -1 });
+// Os Pix divididos de um empréstimo ou de uma pessoa.
+movementSchema.index({ 'manual.allocations.loanId': 1 }, { sparse: true });
+movementSchema.index({ 'manual.allocations.personId': 1 }, { sparse: true });
 movementSchema.index({ 'annotation.categoryId': 1, deletedAt: 1, date: -1 });
 // O saldo das pessoas: os recebimentos.
 movementSchema.index({ 'annotation.personId': 1, deletedAt: 1 });

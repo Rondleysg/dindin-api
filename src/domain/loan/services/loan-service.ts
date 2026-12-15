@@ -3,6 +3,7 @@ import { toCivilDate } from '@shared/time/civil-date';
 import { matchableText } from '@domain/classification/entity/text';
 import { type ReclassifyService } from '@domain/classification/services/reclassify-service';
 import { type IMovement } from '@domain/movement/entity/movement';
+import { allocationsOf } from '@domain/classification/entity/allocation';
 import { type IMovementRepository } from '@domain/movement/repository/i-movement-repository';
 import { type IPersonRepository } from '@domain/person/repository/i-person-repository';
 import {
@@ -78,6 +79,8 @@ export interface ILoanMovementView {
   readonly description: string;
   /** Reconhecido pelo Dindin e ainda não confirmado. */
   readonly toReview: boolean;
+  /** Num Pix dividido, o valor inteiro recebido; `amountCents` é só a parte deste empréstimo. */
+  readonly receivedCents: number | null;
 }
 
 export interface ILoanDetailView {
@@ -115,14 +118,22 @@ function normalizeNote(value: string | null | undefined): string | null {
   return note === '' ? null : note;
 }
 
-function movementView(movement: IMovement): ILoanMovementView {
+function movementView(movement: IMovement, part: number | null = null): ILoanMovementView {
   return {
     movementId: movement.id,
     date: movement.date,
-    amountCents: movement.amountCents,
+    amountCents: part ?? movement.amountCents,
     description: movement.description,
     toReview: movement.annotation?.lowConfidence === true,
+    receivedCents: part === null ? null : movement.amountCents,
   };
+}
+
+/** Quanto deste movimento é do empréstimo: a parte no Pix dividido, ou o valor inteiro. */
+function loanPartOf(movement: IMovement, loanId: string): number {
+  return allocationsOf(movement)
+    .filter((a) => a.kind === 'LOAN' && a.loanId === loanId)
+    .reduce((sum, a) => sum + a.amountCents, 0);
 }
 
 function view(analysis: ILoanAnalysis, personName: string): ILoanView {
@@ -171,17 +182,23 @@ export class LoanService {
     ]);
     const byLoan = new Map<string, IMovement[]>();
     for (const movement of movements) {
-      const loanId = movement.annotation?.loanId;
-      if (!loanId) continue;
-      byLoan.set(loanId, [...(byLoan.get(loanId) ?? []), movement]);
+      // Um Pix dividido pode pagar mais de um empréstimo: entra em cada um.
+      const loanIds = new Set(
+        movement.annotation?.classification === 'COLLECTION'
+          ? allocationsOf(movement).flatMap((a) => (a.kind === 'LOAN' ? [a.loanId] : []))
+          : movement.annotation?.loanId
+            ? [movement.annotation.loanId]
+            : [],
+      );
+      for (const loanId of loanIds) byLoan.set(loanId, [...(byLoan.get(loanId) ?? []), movement]);
     }
     return loans.map((loan) => {
       const linked = byLoan.get(loan.id) ?? [];
       const payments: ILoanPayment[] = [
         ...loan.priorPayments.map((p) => ({ movementId: null, ...p })),
         ...linked
-          .filter((m) => m.annotation?.classification === 'LOAN_REPAYMENT' && m.amountCents > 0)
-          .map((m) => ({ movementId: m.id, date: m.date, amountCents: m.amountCents })),
+          .map((m) => ({ movementId: m.id, date: m.date, amountCents: loanPartOf(m, loan.id) }))
+          .filter((payment) => payment.amountCents > 0),
       ];
       return { loan, payments, movements: linked };
     });
@@ -225,11 +242,19 @@ export class LoanService {
       loan: view(entry.analysis, entry.personName),
       installments: entry.analysis.installments,
       payments: linked
-        .filter((m) => m.annotation?.classification === 'LOAN_REPAYMENT')
-        .map(movementView),
+        .filter(
+          (m) =>
+            m.annotation?.classification === 'LOAN_REPAYMENT' ||
+            m.annotation?.classification === 'COLLECTION',
+        )
+        .map((m) =>
+          m.annotation?.classification === 'COLLECTION'
+            ? movementView(m, loanPartOf(m, id))
+            : movementView(m),
+        ),
       disbursements: linked
         .filter((m) => m.annotation?.classification === 'LOAN_DISBURSEMENT')
-        .map(movementView),
+        .map((m) => movementView(m)),
     };
   }
 

@@ -5,6 +5,7 @@ import {
   type IMovementRepository,
 } from '@domain/movement/repository/i-movement-repository';
 import { type IClassification } from '../entity/annotation';
+import { type IAllocation } from '../entity/allocation';
 import {
   type IRuleField,
   type IRuleView,
@@ -40,6 +41,11 @@ export interface IAnnotateInput extends IAnnotationInput {
    * recebimento de empréstimo ou dinheiro emprestado, pelo sentido do valor.
    */
   readonly loanId?: string;
+  /**
+   * As partes de um Pix dividido entre empréstimos e pessoas; `null` desfaz a
+   * divisão e volta ao automático. Com partes, o movimento vira `COLLECTION`.
+   */
+  readonly allocations?: readonly IAllocation[] | null;
   /** "Sempre que…": cria uma regra com a mesma correção. */
   readonly rule?: { readonly field: IRuleField; readonly contains: string };
 }
@@ -70,6 +76,7 @@ export class AnnotateMovementService {
     const movement = await movementRepository.findById(id);
     if (!movement) throw new NotFoundError('Movimento não encontrado');
     await this.assertInput(input);
+    if (input.allocations) await this.assertAllocations(input, movement.amountCents);
     const loanClassification =
       movement.amountCents > 0 ? ('LOAN_REPAYMENT' as const) : ('LOAN_DISBURSEMENT' as const);
     if (input.loanId !== undefined && input.loanId !== AUTO) {
@@ -90,6 +97,9 @@ export class AnnotateMovementService {
     }
 
     let rule: IRuleView | null = null;
+    if (input.rule && input.allocations) {
+      throw invalid('rule', 'Um Pix dividido não vira regra: cada um se divide de um jeito');
+    }
     if (input.rule) {
       const personId = input.personId && input.personId !== AUTO ? input.personId : null;
       const loanId = input.loanId && input.loanId !== AUTO ? input.loanId : null;
@@ -126,6 +136,18 @@ export class AnnotateMovementService {
       rule = toRuleView(await ruleRepository.create(draft, now));
     }
 
+    // Dividir é dizer que é recebimento dividido; escolher outra coisa desfaz a divisão.
+    const allocationsPatch =
+      input.allocations !== undefined
+        ? {
+            allocations: input.allocations,
+            classification: input.allocations ? ('COLLECTION' as const) : null,
+          }
+        : input.classification !== undefined ||
+            input.personId !== undefined ||
+            input.loanId !== undefined
+          ? { allocations: null }
+          : {};
     await movementRepository.setManual([id], {
       ...toManualPatch(input),
       ...(input.loanId !== undefined
@@ -135,6 +157,7 @@ export class AnnotateMovementService {
       ...(input.loanId !== undefined && input.loanId !== AUTO && input.classification === undefined
         ? { classification: loanClassification }
         : {}),
+      ...allocationsPatch,
     });
     await reclassifyService.execute();
     const updated = await movementRepository.findById(id);
@@ -150,6 +173,33 @@ export class AnnotateMovementService {
     await movementRepository.setManual(existing, toManualPatch(input));
     await reclassifyService.execute();
     return { updated: existing.length };
+  }
+
+  /** As partes cabem no Pix, e cada empréstimo e pessoa existe e está de pé. */
+  private async assertAllocations(input: IAnnotateInput, amountCents: number): Promise<void> {
+    const allocations = input.allocations ?? [];
+    if (amountCents <= 0) throw invalid('allocations', 'Só uma entrada se divide em partes');
+    if (
+      input.personId !== undefined ||
+      input.loanId !== undefined ||
+      (input.classification !== undefined && input.classification !== AUTO)
+    ) {
+      throw invalid('allocations', 'Com partes, não escolha pessoa, empréstimo ou classificação');
+    }
+    const total = allocations.reduce((sum, a) => sum + a.amountCents, 0);
+    if (total > amountCents) {
+      throw invalid('allocations', 'As partes passam do valor recebido');
+    }
+    for (const allocation of allocations) {
+      if (allocation.kind === 'LOAN') {
+        const loan = await this.deps.loanRepository.findById(allocation.loanId);
+        if (!loan) throw invalid('allocations', 'Empréstimo não encontrado');
+      } else {
+        const person = await this.deps.personRepository.findById(allocation.personId);
+        if (!person) throw invalid('allocations', 'Pessoa não encontrada');
+        if (person.archivedAt) throw invalid('allocations', `${person.name} está arquivada`);
+      }
+    }
   }
 
   private async assertInput(input: IAnnotationInput): Promise<void> {
@@ -172,6 +222,10 @@ export class AnnotateMovementService {
 
 function toManualPatch(input: IAnnotationInput): IManualPatch {
   return {
+    // Outra classificação ou outra pessoa desfaz um Pix dividido.
+    ...(input.classification !== undefined || input.personId !== undefined
+      ? { allocations: null }
+      : {}),
     ...(input.classification !== undefined
       ? { classification: input.classification === AUTO ? null : input.classification }
       : {}),

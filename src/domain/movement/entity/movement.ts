@@ -7,6 +7,7 @@ import {
   needsReview,
 } from '@domain/classification/entity/annotation';
 import { type IShare, type ISplitView } from '@domain/person/entity/share';
+import { type IAllocation } from '@domain/classification/entity/allocation';
 
 export const MOVEMENT_STATUSES = ['PENDING', 'POSTED'] as const;
 export type IMovementStatus = (typeof MOVEMENT_STATUSES)[number];
@@ -72,6 +73,8 @@ export interface IManualAnnotation {
    * (`IPurchaseSplit`), para valer para todas.
    */
   readonly split: readonly IShare[] | null;
+  /** As partes de um recebimento dividido (`COLLECTION`). */
+  readonly allocations: readonly IAllocation[] | null;
 }
 
 /** Prefixo do `providerTransactionId` de um lançamento que eu digitei. */
@@ -144,6 +147,8 @@ export interface IMovementView {
   readonly split: ISplitView | null;
   /** A compra de que ele é parcela: o rateio dela soma o total estimado. */
   readonly purchase: IMovementPurchaseView | null;
+  /** As partes de um recebimento dividido; `null` fora dele. */
+  readonly allocations: readonly IAllocation[] | null;
 }
 
 export interface IMovementPurchaseView {
@@ -191,6 +196,8 @@ export function toMovementView(
     annotation: toAnnotationView(movement.annotation ?? defaultAnnotation(movement.amountCents)),
     split,
     purchase,
+    allocations:
+      movement.annotation?.classification === 'COLLECTION' ? movement.manual.allocations : null,
   };
 }
 

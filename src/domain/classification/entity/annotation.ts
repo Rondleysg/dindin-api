@@ -3,7 +3,8 @@ import { type IShare } from '@domain/person/entity/share';
 /**
  * Como um movimento conta. Cada movimento conta em exatamente um lugar:
  * gasto, receita, recebimento de pessoa, empréstimo (o dinheiro que saiu e as
- * parcelas que voltam), ou nenhum (transferência minha, pagamento de fatura,
+ * parcelas que voltam), recebimento dividido entre empréstimos e pessoas
+ * (`COLLECTION`, sempre à mão, com as partes em `manual.allocations`), ou nenhum (transferência minha, pagamento de fatura,
  * ignorado).
  */
 export const CLASSIFICATIONS = [
@@ -15,6 +16,7 @@ export const CLASSIFICATIONS = [
   'REFUND',
   'LOAN_DISBURSEMENT',
   'LOAN_REPAYMENT',
+  'COLLECTION',
   'UNCLASSIFIED',
   'IGNORED',
 ] as const;

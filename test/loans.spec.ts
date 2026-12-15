@@ -29,7 +29,12 @@ interface ILoanBody {
 interface ILoanDetailBody {
   loan: ILoanBody;
   installments: { number: number; dueDate: string; paidCents: number; status: string }[];
-  payments: { movementId: string; amountCents: number; toReview: boolean }[];
+  payments: {
+    movementId: string;
+    amountCents: number;
+    toReview: boolean;
+    receivedCents: number | null;
+  }[];
   disbursements: { movementId: string; amountCents: number }[];
 }
 
@@ -297,6 +302,87 @@ describe('empréstimos', () => {
     const sameMonth = (date: string) => monthOf(date) === monthOf(TODAY);
     expect(loans.receivedCents).toBe(sameMonth(OUTRO_PIX.date.toISOString()) ? 3_700 : 0);
     expect(loans.lentCents).toBe(sameMonth(LENT_ON) ? 100_000 : 0);
+  });
+
+  it('divide um Pix entre dois empréstimos e uma pessoa, e a sobra vira receita', async () => {
+    const bia = await personId('Bia');
+    const caio = await personId('Caio');
+    const loanBia = await createLoan(terms(bia));
+    const loanCaio = await createLoan(terms(caio));
+    // R$ 130 + R$ 125 recebidos de uma vez: R$ 100 para cada empréstimo, R$ 40 do Caio.
+    const pix = await movementBy(PARCELA_PERTO.description);
+
+    const allocations = [
+      { kind: 'LOAN', loanId: loanBia.id, amountCents: 5_000 },
+      { kind: 'LOAN', loanId: loanCaio.id, amountCents: 4_000 },
+      { kind: 'PERSON', personId: caio, amountCents: 2_000 },
+    ];
+    const split = await api.patch(`/api/movements/${pix.id}/annotation`, { allocations });
+    expect(split.status).toBe(200);
+    const body = (split.body as { movement: IMovementBody & { allocations: unknown } }).movement;
+    expect(body.annotation).toMatchObject({ classification: 'COLLECTION', needsReview: false });
+    expect(body.allocations).toEqual(allocations);
+
+    const caioLoan = await detail(loanCaio.id);
+    expect(caioLoan.payments).toEqual([
+      expect.objectContaining({ movementId: pix.id, amountCents: 4_000, receivedCents: 12_500 }),
+    ]);
+    expect(caioLoan.loan.progress.receivedCents).toBe(4_000);
+    expect((await detail(loanBia.id)).payments.map((p) => p.amountCents)).toContain(5_000);
+
+    const person = await api.get(`/api/people/${caio}`);
+    const repayments = (person.body as { repayments: { amountCents: number }[] }).repayments;
+    expect(repayments.map((r) => r.amountCents)).toEqual([2_000]);
+
+    const month = monthOf(PARCELA_PERTO.date.toISOString());
+    const summary = await api.get('/api/dashboard').query({ month });
+    const { loans, income, people } = summary.body as {
+      loans: { receivedCents: number };
+      income: { receivedCents: number };
+      people: { receivedCents: number };
+    };
+    expect(loans.receivedCents).toBeGreaterThanOrEqual(9_000);
+    expect(people.receivedCents).toBe(2_000);
+    expect(income.receivedCents).toBeGreaterThanOrEqual(1_500);
+
+    // O empréstimo com parte num Pix não se apaga.
+    expect((await api.delete(`/api/loans/${loanCaio.id}`)).status).toBe(409);
+
+    // Escolher outra classificação desfaz a divisão.
+    const undo = await api.patch(`/api/movements/${pix.id}/annotation`, {
+      classification: 'INCOME',
+    });
+    expect((undo.body as { movement: { allocations: unknown } }).movement.allocations).toBeNull();
+    expect((await detail(loanCaio.id)).payments).toEqual([]);
+  });
+
+  it.each([
+    ['passam do valor recebido', [{ kind: 'PERSON', amountCents: 12_501 }]],
+    ['sem parte nenhuma', []],
+    ['com valor zero', [{ kind: 'PERSON', amountCents: 0 }]],
+  ])('recusa partes %s', async (_label, parts) => {
+    const bia = await personId('Bia');
+    const pix = await movementBy(PARCELA_PERTO.description);
+    const allocations = (parts as { kind: string; amountCents: number }[]).map((part) => ({
+      ...part,
+      personId: bia,
+    }));
+    const response = await api.patch(`/api/movements/${pix.id}/annotation`, { allocations });
+    expect([400, 422]).toContain(response.status);
+  });
+
+  it('recusa dividir uma saída e escolher recebimento dividido sem partes', async () => {
+    const bia = await personId('Bia');
+    const out = await movementBy(DINHEIRO_SAIU.description);
+    const outgoing = await api.patch(`/api/movements/${out.id}/annotation`, {
+      allocations: [{ kind: 'PERSON', personId: bia, amountCents: 100 }],
+    });
+    expect(outgoing.status).toBe(422);
+    const pix = await movementBy(PARCELA_PERTO.description);
+    const bare = await api.patch(`/api/movements/${pix.id}/annotation`, {
+      classification: 'COLLECTION',
+    });
+    expect([400, 422]).toContain(bare.status);
   });
 
   it('só apaga sem lançamento ligado; com lançamento, dá baixa e desfaz', async () => {

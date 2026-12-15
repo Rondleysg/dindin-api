@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { isCivilDate } from '@shared/time/civil-date';
 import { MOVEMENT_STATUSES } from '@domain/movement/entity/movement';
 import { CLASSIFICATIONS } from '@domain/classification/entity/annotation';
+import { MAX_ALLOCATIONS } from '@domain/classification/entity/allocation';
 import { RULE_FIELDS } from '@domain/classification/entity/rule';
 import { AUTO } from '@domain/classification/services/annotate-movement-service';
 
@@ -53,9 +54,13 @@ export const summarizeMovementsQuerySchema = listMovementsQuerySchema;
 export const MAX_BULK_IDS = 200;
 const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'Id inválido');
 const MAX_TEXT = 120;
+/** Um centavo a 1 bilhão de reais, com sinal: negativo sai. */
+const MAX_CENTS = 100_000_000_000;
+/** O recebimento dividido (`COLLECTION`) só nasce junto com as partes, nunca sozinho. */
+const settableClassification = z.enum(CLASSIFICATIONS).exclude(['COLLECTION']);
 
 const annotationFields = {
-  classification: z.union([z.enum(CLASSIFICATIONS), z.literal(AUTO)]).optional(),
+  classification: z.union([settableClassification, z.literal(AUTO)]).optional(),
   categoryId: z.union([objectId, z.literal(AUTO), z.null()]).optional(),
   personId: z.union([objectId, z.literal(AUTO)]).optional(),
 };
@@ -78,6 +83,29 @@ export const annotateMovementSchema = z
     ...annotationFields,
     // Só num movimento por vez: o empréstimo depende de o valor ser entrada ou saída.
     loanId: z.union([objectId, z.literal(AUTO)]).optional(),
+    /**
+     * As partes de um Pix dividido entre empréstimos e pessoas; `null` desfaz a
+     * divisão. Com partes, o movimento vira recebimento dividido.
+     */
+    allocations: z
+      .array(
+        z.discriminatedUnion('kind', [
+          z.object({
+            kind: z.literal('LOAN'),
+            loanId: objectId,
+            amountCents: z.number().int().positive().max(MAX_CENTS),
+          }),
+          z.object({
+            kind: z.literal('PERSON'),
+            personId: objectId,
+            amountCents: z.number().int().positive().max(MAX_CENTS),
+          }),
+        ]),
+      )
+      .min(1)
+      .max(MAX_ALLOCATIONS)
+      .nullable()
+      .optional(),
     rule: z
       .object({
         field: z.enum(RULE_FIELDS),
@@ -85,7 +113,10 @@ export const annotateMovementSchema = z
       })
       .optional(),
   })
-  .refine((body) => hasSomething(body) || body.loanId !== undefined, NOTHING_TO_CHANGE);
+  .refine(
+    (body) => hasSomething(body) || body.loanId !== undefined || body.allocations !== undefined,
+    NOTHING_TO_CHANGE,
+  );
 export type IAnnotateMovementBody = z.infer<typeof annotateMovementSchema>;
 
 export const bulkAnnotateSchema = z
@@ -96,9 +127,6 @@ export const bulkAnnotateSchema = z
   .refine(hasSomething, NOTHING_TO_CHANGE);
 export type IBulkAnnotateBody = z.infer<typeof bulkAnnotateSchema>;
 
-/** Um centavo a 1 bilhão de reais, com sinal: negativo sai. */
-const MAX_CENTS = 100_000_000_000;
-
 export const createManualMovementSchema = z.object({
   accountId: objectId,
   date: civilDate,
@@ -108,7 +136,7 @@ export const createManualMovementSchema = z.object({
     .refine((value) => value !== 0, 'O valor não pode ser zero')
     .refine((value) => Math.abs(value) <= MAX_CENTS, 'Valor grande demais'),
   description: z.string().trim().min(1).max(MAX_TEXT),
-  classification: z.enum(CLASSIFICATIONS).optional(),
+  classification: settableClassification.optional(),
   categoryId: objectId.optional(),
   personId: objectId.optional(),
   loanId: objectId.optional(),
