@@ -51,7 +51,7 @@ O comando pede a senha sem mostrá-la. Com o Docker, ele usa o Mongo do compose 
 
 | Variável              | Padrão | O que faz                                                                  |
 | --------------------- | ------ | -------------------------------------------------------------------------- |
-| `SYNC_INTERVAL_HOURS` | `6`    | Intervalo do sync automático. `0` desliga (o botão "Sincronizar" continua) |
+| `SYNC_INTERVAL_HOURS` | `1`    | Intervalo do sync automático. `0` desliga (o botão "Sincronizar" continua) |
 | `SENTRY_DSN`          | vazio  | Liga o reporte de erros ao Sentry                                          |
 | `LOG_LEVEL`           | `info` | `debug` mostra cada chamada à Pluggy (só método, rota e status)            |
 

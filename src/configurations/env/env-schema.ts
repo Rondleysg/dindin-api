@@ -44,7 +44,7 @@ export const envSchema = z
     PLUGGY_BASE_URL: z.string().url().default('https://api.pluggy.ai'),
 
     /* De quantas em quantas horas o job sincroniza as conexões. 0 desliga. */
-    SYNC_INTERVAL_HOURS: z.coerce.number().min(0).max(24).default(6),
+    SYNC_INTERVAL_HOURS: z.coerce.number().min(0).max(24).default(1),
 
     /* Sentry, opcional. Sem DSN, os erros ficam só no log. */
     SENTRY_DSN: z.preprocess(

@@ -148,7 +148,7 @@ da275690-cb5e-454f-ac6d-42f51616121e
 
 ## No dia a dia
 
-- **Atualização automática.** A Pluggy lê os seus bancos uma vez por dia, e o Dindin busca o que ela leu a cada 6 horas. Para buscar na hora, use o botão **sincronizar**, em conexões. O Dindin só atualiza enquanto o servidor está ligado.
+- **Atualização automática.** A Pluggy lê os seus bancos uma vez por dia, e o Dindin busca o que ela leu a cada hora. Para buscar na hora, use o botão **sincronizar**, em conexões. O Dindin só atualiza enquanto o servidor está ligado.
 - **Avisos.** Quando um banco precisa de você, aparece um aviso no início e em conexões.
 - **Autorização do banco: vale 1 ano.** O Dindin avisa 30 dias antes de vencer. Para renovar, autorize o banco de novo no Meu Pluggy. Se o código da conexão mudar, conecte o novo: as suas anotações continuam. [Mais detalhes](DEPLOY.md#renovar-o-consentimento).
 - **Client Secret da Pluggy: vale 180 dias.** Anote na agenda e troque uns dias antes. [Como trocar](DEPLOY.md#rotacionar-o-clientsecret-da-pluggy).

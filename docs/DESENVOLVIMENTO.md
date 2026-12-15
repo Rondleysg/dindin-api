@@ -80,7 +80,7 @@ A numeração das etapas é única para este repositório e o [dindin-web](https
 | 4 — Cartões e faturas                  | ✅ Faturas fechadas lidas do banco, aberta e futuras derivadas, compras parceladas, parcelas projetadas  |
 | 5 — Pessoas e rateio                   | ✅ Pessoas, rateio do movimento e da compra parcelada, agenda por parcela, recebimentos, data de início  |
 | 6 — Assinaturas, receitas e o mês      | ✅ Recorrências que reconhecem o real e projetam o resto, assinatura prevista na fatura, resumo do mês   |
-| 7 — Endurecimento e uso diário         | ✅ Sync automático a cada 6 h, avisos de conexão, exportação, exclusão total, auditoria, Sentry opcional |
+| 7 — Endurecimento e uso diário         | ✅ Sync automático a cada 1 h, avisos de conexão, exportação, exclusão total, auditoria, Sentry opcional |
 
 ### Depois da etapa 7: primeiro acesso
 
@@ -102,7 +102,7 @@ A numeração das etapas é única para este repositório e o [dindin-web](https
 | `DELETE /api/account`  | Apaga tudo, inclusive os itens na Pluggy. Pede a senha e a frase `EXCLUIR TUDO`                 |
 | `GET /api/audit`       | Os últimos 50 registros de acesso: logins certos e errados, exportações, tentativas de exclusão |
 
-- **Sync automático**: um job dentro do processo da API sincroniza as conexões a cada `SYNC_INTERVAL_HOURS` (6 por padrão; 0 desliga), começando 30 s depois do boot.
+- **Sync automático**: um job dentro do processo da API sincroniza as conexões a cada `SYNC_INTERVAL_HOURS` (1 por padrão; 0 desliga), começando 30 s depois do boot.
   - Só lê (`GET`) da Pluggy. Quem atualiza o item no banco é a própria Pluggy, a cada 24 h no Meu Pluggy.
   - Duas travas: uma rodada não começa enquanto a anterior roda, e cada conexão usa o mesmo lock do botão "Sincronizar", que vale entre processos.
   - Uma conexão sincronizada na última hora fica para a próxima rodada; a falha de uma não para as outras.

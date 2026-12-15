@@ -43,7 +43,7 @@ describe('parseEnv', () => {
         ACCESS_TOKEN_TTL_MINUTES: 15,
         REFRESH_TOKEN_TTL_DAYS: 30,
         PLUGGY_BASE_URL: 'https://api.pluggy.ai',
-        SYNC_INTERVAL_HOURS: 6,
+        SYNC_INTERVAL_HOURS: 1,
       },
     });
   });
