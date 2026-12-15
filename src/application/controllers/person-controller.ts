@@ -2,7 +2,7 @@ import { type Request, type RequestHandler, type Response, type Router } from 'e
 import { type PersonService } from '@domain/person/services/person-service';
 import { type SettingsService } from '@domain/person/services/settings-service';
 import { type SplitService } from '@domain/person/services/split-service';
-import { validateBody } from '@application/middlewares/validator-middleware';
+import { parseQuery, validateBody } from '@application/middlewares/validator-middleware';
 import {
   createPersonSchema,
   type ICreatePersonBody,
@@ -13,6 +13,7 @@ import {
   updatePersonSchema,
   updateSettingsSchema,
 } from '@application/schemas/person-schemas';
+import { monthQuerySchema } from '@application/schemas/recurrence-schemas';
 import { type IController } from './i-controller';
 
 /** Pessoas, rateio e a data de início do saldo. */
@@ -43,8 +44,9 @@ export class PersonController implements IController {
     );
   }
 
-  private readonly list = async (_req: Request, res: Response): Promise<void> => {
-    res.status(200).json({ people: await this.deps.personService.list() });
+  private readonly list = async (req: Request, res: Response): Promise<void> => {
+    const { month } = parseQuery(monthQuerySchema, req.query);
+    res.status(200).json({ people: await this.deps.personService.list(month) });
   };
 
   private readonly create = async (req: Request, res: Response): Promise<void> => {
@@ -53,7 +55,8 @@ export class PersonController implements IController {
   };
 
   private readonly detail = async (req: Request<{ id: string }>, res: Response): Promise<void> => {
-    res.status(200).json(await this.deps.personService.detail(req.params.id));
+    const { month } = parseQuery(monthQuerySchema, req.query);
+    res.status(200).json(await this.deps.personService.detail(req.params.id, month));
   };
 
   private readonly update = async (req: Request<{ id: string }>, res: Response): Promise<void> => {

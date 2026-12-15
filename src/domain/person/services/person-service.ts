@@ -1,6 +1,6 @@
 import { allocationsOf } from '@domain/classification/entity/allocation';
 import { BusinessError, NotFoundError } from '@shared/errors';
-import { toCivilDate } from '@shared/time/civil-date';
+import { monthOf, toCivilDate } from '@shared/time/civil-date';
 import { defaultAnnotation } from '@domain/classification/entity/annotation';
 import { type IAccountRepository } from '@domain/connection/repository/i-account-repository';
 import { type IMovementRepository } from '@domain/movement/repository/i-movement-repository';
@@ -11,6 +11,7 @@ import { type IPurchaseSplitRepository } from '../repository/i-purchase-split-re
 import { type ISettingsRepository } from '../repository/i-settings-repository';
 import { buildShareSchedule, type IScheduleEntry, type IShareSource } from './build-share-schedule';
 import { buildLedger, type IBalance, type ILedger, type IRepayment } from './person-ledger';
+import { buildPersonMonth, type IMonthLoan, type IPersonMonth } from './person-month';
 
 const DUPLICATE_MESSAGE = 'Já existe uma pessoa com esse nome';
 const NOT_FOUND_MESSAGE = 'Pessoa não encontrada';
@@ -21,6 +22,8 @@ export interface IPersonView {
   readonly openingBalanceCents: number;
   readonly archived: boolean;
   readonly balance: IBalance;
+  /** Quanto cobrar no mês pedido (o atual, sem pedido). */
+  readonly month: IPersonMonth;
 }
 
 export type IScheduleEntryView = Omit<IScheduleEntry, 'personId'>;
@@ -41,16 +44,19 @@ export interface IPersonDeps {
   readonly accountRepository: IAccountRepository;
   readonly purchaseSplitRepository: IPurchaseSplitRepository;
   readonly cardService: CardService;
+  /** Os empréstimos de pé de cada pessoa, para a cobrança do mês. */
+  readonly loansByPerson?: () => Promise<ReadonlyMap<string, readonly IMonthLoan[]>>;
   readonly today?: () => string;
 }
 
-function personView(person: IPerson, balance: IBalance): IPersonView {
+function personView(person: IPerson, ledger: ILedger, month: IPersonMonth): IPersonView {
   return {
     id: person.id,
     name: person.name,
     openingBalanceCents: person.openingBalanceCents,
     archived: person.archivedAt !== null,
-    balance,
+    balance: ledger.balance,
+    month,
   };
 }
 
@@ -62,24 +68,32 @@ function personView(person: IPerson, balance: IBalance): IPersonView {
 export class PersonService {
   constructor(private readonly deps: IPersonDeps) {}
 
-  async list(): Promise<readonly IPersonView[]> {
-    const [people, ledgers] = await Promise.all([
+  /** `month` (`YYYY-MM`) escolhe o mês da cobrança; sem ele, o atual. */
+  async list(month?: string): Promise<readonly IPersonView[]> {
+    const [people, ledgers, loans] = await Promise.all([
       this.deps.personRepository.list(),
       this.ledgers(),
+      this.loans(),
     ]);
-    return people.map((person) => personView(person, this.ledgerOf(person, ledgers).balance));
+    const target = month ?? monthOf(ledgers.today);
+    return people.map((person) => {
+      const ledger = this.ledgerOf(person, ledgers);
+      return personView(person, ledger, this.monthOf(person, ledger, ledgers, loans, target));
+    });
   }
 
-  async detail(id: string): Promise<IPersonDetailView> {
+  async detail(id: string, month?: string): Promise<IPersonDetailView> {
     const person = await this.deps.personRepository.findById(id);
     if (!person) throw new NotFoundError(NOT_FOUND_MESSAGE);
-    const [ledgers, settings] = await Promise.all([
+    const [ledgers, settings, loans] = await Promise.all([
       this.ledgers(),
       this.deps.settingsRepository.get(),
+      this.loans(),
     ]);
     const ledger = this.ledgerOf(person, ledgers);
+    const target = month ?? monthOf(ledgers.today);
     return {
-      person: personView(person, ledger.balance),
+      person: personView(person, ledger, this.monthOf(person, ledger, ledgers, loans, target)),
       startDate: settings.startDate,
       schedule: ledger.entries.map(({ personId: _personId, ...entry }) => entry),
       repayments: ledger.repayments.map(({ personId: _personId, ...repayment }) => repayment),
@@ -151,6 +165,27 @@ export class PersonService {
       repayments: [...ledgers.repayments.values()].flat(),
       startDate: ledgers.startDate,
     };
+  }
+
+  private async loans(): Promise<ReadonlyMap<string, readonly IMonthLoan[]>> {
+    return (await this.deps.loansByPerson?.()) ?? new Map();
+  }
+
+  private monthOf(
+    person: IPerson,
+    ledger: ILedger,
+    ledgers: { readonly startDate: string | null },
+    loans: ReadonlyMap<string, readonly IMonthLoan[]>,
+    month: string,
+  ): IPersonMonth {
+    return buildPersonMonth({
+      month,
+      openingBalanceCents: person.openingBalanceCents,
+      startDate: ledgers.startDate,
+      entries: ledger.entries,
+      repayments: ledger.repayments,
+      loans: loans.get(person.id) ?? [],
+    });
   }
 
   private ledgerOf(
