@@ -6,6 +6,7 @@ import {
   monthOf,
   toCivilDate,
   toCivilDateOrDay,
+  toCivilTime,
 } from './civil-date';
 
 describe('toCivilDateOrDay', () => {
@@ -70,5 +71,21 @@ describe('meses', () => {
     ['2026-12-10', -2, '2026-10-10'],
   ])('addMonths(%s, %i) = %s', (date, months, expected) => {
     expect(addMonths(date, months)).toBe(expected);
+  });
+});
+
+describe('toCivilTime', () => {
+  it('converte para a hora de São Paulo', () => {
+    expect(toCivilTime(new Date('2026-11-23T17:04:24.001Z'))).toBe('14:04');
+    expect(toCivilTime(new Date('2026-12-08T02:30:00.000Z'))).toBe('23:30');
+  });
+
+  it('a meia-noite exata é um lançamento só com o dia: sem hora', () => {
+    expect(toCivilTime(new Date('2026-08-27T00:00:00.000Z'))).toBeNull();
+    expect(toCivilTime(new Date('2026-11-23T03:00:00.000Z'))).toBeNull();
+  });
+
+  it('um instante perto da meia-noite, com segundos, tem hora', () => {
+    expect(toCivilTime(new Date('2026-11-23T03:00:00.001Z'))).toBe('00:00');
   });
 });

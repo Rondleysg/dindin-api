@@ -1,3 +1,4 @@
+import { toCivilTime } from '@shared/time/civil-date';
 import { type IProviderAccountType } from '@domain/open-finance/i-open-finance-provider';
 import {
   type IAnnotation,
@@ -139,6 +140,8 @@ export interface IMovementView {
   readonly id: string;
   readonly accountId: string;
   readonly date: string;
+  /** A hora em São Paulo (`HH:mm`); `null` quando o banco só mandou o dia, ou no lançamento manual. */
+  readonly time: string | null;
   readonly amountCents: number;
   readonly description: string;
   readonly status: IMovementStatus;
@@ -194,6 +197,7 @@ export function toMovementView(
     id: movement.id,
     accountId: movement.accountId,
     date: movement.date,
+    time: isManualMovement(movement) ? null : toCivilTime(movement.occurredAt),
     amountCents: movement.amountCents,
     description: movement.description,
     status: movement.status,

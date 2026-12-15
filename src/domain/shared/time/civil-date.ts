@@ -33,6 +33,28 @@ export function toCivilDateOrDay(instant: Date): string {
   return iso.endsWith('T00:00:00.000Z') ? iso.slice(0, 10) : toCivilDate(instant);
 }
 
+const timeFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: CIVIL_TIME_ZONE,
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+
+/**
+ * A hora em São Paulo (`HH:mm`), ou `null` quando o instante não traz hora:
+ * a meia-noite exata, em UTC ou em São Paulo, é como o banco manda um
+ * lançamento que só tem o dia.
+ */
+export function toCivilTime(instant: Date): string | null {
+  if (instant.getUTCMilliseconds() === 0) {
+    const iso = instant.toISOString();
+    if (iso.endsWith('T00:00:00.000Z')) return null;
+    if (timeFormatter.format(instant) === '00:00:00') return null;
+  }
+  return timeFormatter.format(instant).slice(0, 5);
+}
+
 /** `YYYY-MM-DD` que existe no calendário (sem 2026-02-30). */
 export function isCivilDate(value: string): boolean {
   if (!CIVIL_DATE.test(value)) return false;
