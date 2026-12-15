@@ -3,13 +3,18 @@ import {
   type IManualAccountSubtype,
   toAccountView,
 } from '@domain/connection/entity/account';
-import { institutionName } from '@domain/connection/entity/connection';
+import { type IInstitutionView, institutionView } from '@domain/connection/entity/connection';
 import { type IAccountRepository } from '@domain/connection/repository/i-account-repository';
 import { type IConnectionRepository } from '@domain/connection/repository/i-connection-repository';
 
 export interface IAccountListItem extends IAccountView {
   /** O banco da conta; `null` na manual. */
   readonly institution: string | null;
+}
+
+/** A conta com o banco inteiro (nome, logo e cor); `null` na manual. */
+export interface IAccountWithInstitution extends IAccountView {
+  readonly institution: IInstitutionView | null;
 }
 
 /** Todas as contas, das conexões e manuais, e a criação das manuais. */
@@ -22,6 +27,14 @@ export class AccountService {
   ) {}
 
   async list(): Promise<readonly IAccountListItem[]> {
+    const accounts = await this.listWithInstitution();
+    return accounts.map((account) => ({
+      ...account,
+      institution: account.institution?.name ?? null,
+    }));
+  }
+
+  async listWithInstitution(): Promise<readonly IAccountWithInstitution[]> {
     const [accounts, connections] = await Promise.all([
       this.deps.accountRepository.listAll(),
       this.deps.connectionRepository.list(),
@@ -29,7 +42,7 @@ export class AccountService {
     const institutionOf = new Map(
       connections.map((connection) => [
         connection.id,
-        institutionName(
+        institutionView(
           connection,
           accounts.filter((account) => account.connectionId === connection.id),
         ),

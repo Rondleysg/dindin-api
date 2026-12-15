@@ -29,6 +29,7 @@ interface IBillSummary {
 interface ICardBody {
   id: string;
   name: string;
+  institution: { name: string; imageUrl: string | null; primaryColor: string | null } | null;
   limitCents: number | null;
   availableCents: number | null;
   usedCents: number | null;
@@ -59,6 +60,7 @@ interface IPurchaseBody {
 }
 
 interface IBillDetail {
+  card: ICardBody;
   bill: IBillSummary;
   previousMonth: string | null;
   nextMonth: string | null;
@@ -221,6 +223,48 @@ describe('cartões e faturas', () => {
       state: 'CLOSED',
       source: 'BANK',
       totalCents: 30_000,
+    });
+  });
+
+  it('o cartão traz o banco com logo e cor, na lista e na fatura', async () => {
+    await connect();
+    const { connector } = sandboxFixture().item;
+    const institution = {
+      name: connector.name,
+      imageUrl: connector.imageUrl,
+      primaryColor: connector.primaryColor,
+    };
+
+    expect((await theCard()).institution).toEqual(institution);
+    expect((await bill(OPEN_MONTH)).card.institution).toEqual(institution);
+    // A lista de contas continua com o nome só.
+    const accounts = (await get('/api/accounts')).body as {
+      accounts: { type: string; institution: unknown }[];
+    };
+    expect(accounts.accounts.find((a) => a.type === 'CREDIT')!.institution).toBe(connector.name);
+  });
+
+  it('banco sem cor nem logo: os dois vêm nulos', async () => {
+    const fixture = sandboxFixture();
+    provider = new FakeOpenFinanceProvider([
+      {
+        ...fixture,
+        item: {
+          ...fixture.item,
+          connector: { ...fixture.item.connector, imageUrl: null, primaryColor: null },
+        },
+        transactions: [],
+        bills: [PREVIOUS, LAST],
+      },
+    ]);
+    app = createApp({ health: ready, openFinanceProvider: provider });
+    auth = await bearer(app);
+    await connect();
+
+    expect((await theCard()).institution).toEqual({
+      name: fixture.item.connector.name,
+      imageUrl: null,
+      primaryColor: null,
     });
   });
 

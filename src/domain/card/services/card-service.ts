@@ -7,7 +7,7 @@ import { type IPurchaseSplitRepository } from '@domain/person/repository/i-purch
 import { type IMovementRepository } from '@domain/movement/repository/i-movement-repository';
 import {
   type AccountService,
-  type IAccountListItem,
+  type IAccountWithInstitution,
 } from '@domain/connection/services/account-service';
 import { type IBillRepository } from '@domain/card/repository/i-bill-repository';
 import {
@@ -61,7 +61,7 @@ function summaryOf(cycle: IBillCycle): IBillSummaryView {
   };
 }
 
-function cardViewOf(account: IAccountListItem, cycles: readonly IBillCycle[]): ICardView {
+function cardViewOf(account: IAccountWithInstitution, cycles: readonly IBillCycle[]): ICardView {
   const credit = account.credit;
   const limitCents = credit?.limitCents ?? null;
   const availableCents = credit?.availableCents ?? null;
@@ -278,19 +278,19 @@ export class CardService {
     return new Map(splits.map((split) => [split.purchaseKey, split]));
   }
 
-  private async cards(): Promise<readonly IAccountListItem[]> {
-    const accounts = await this.deps.accountService.list();
+  private async cards(): Promise<readonly IAccountWithInstitution[]> {
+    const accounts = await this.deps.accountService.listWithInstitution();
     return accounts.filter((account) => account.type === 'CREDIT');
   }
 
-  private async card(cardId: string): Promise<IAccountListItem> {
+  private async card(cardId: string): Promise<IAccountWithInstitution> {
     const card = (await this.cards()).find((account) => account.id === cardId);
     if (!card) throw new NotFoundError(CARD_NOT_FOUND);
     return card;
   }
 
   private async cyclesOf(
-    card: IAccountListItem,
+    card: IAccountWithInstitution,
   ): Promise<{ result: IBillCycles; movements: readonly IMovement[] }> {
     const [bills, movements, expectedCharges] = await Promise.all([
       this.deps.billRepository.listByAccount(card.id),

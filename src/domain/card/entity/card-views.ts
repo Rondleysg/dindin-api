@@ -1,5 +1,6 @@
 import { type ISplitView } from '@domain/person/entity/share';
 import { type IMovementView } from '@domain/movement/entity/movement';
+import { type IInstitutionView } from '@domain/connection/entity/connection';
 import { type IBillCharge } from './bill';
 
 export type IBillStateView = 'CLOSED' | 'OPEN' | 'FUTURE';
@@ -30,7 +31,8 @@ export interface ICardView {
   readonly id: string;
   readonly name: string;
   readonly numberLast4: string | null;
-  readonly institution: string | null;
+  /** O banco do cartão, com logo e cor; `null` se a conexão sumiu. */
+  readonly institution: IInstitutionView | null;
   readonly brand: string | null;
   readonly limitCents: number | null;
   readonly availableCents: number | null;
