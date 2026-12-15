@@ -106,6 +106,8 @@ export interface IMovementRepository {
   setManual(ids: readonly string[], patch: IManualPatch): Promise<void>;
   /** Grava (ou, com `null`, tira) o rateio de um movimento solto. */
   setSplit(id: string, shares: readonly IShare[] | null): Promise<void>;
+  /** Grava (ou, com `null`, tira) o apelido de um movimento solto. */
+  setLabel(id: string, label: string | null): Promise<void>;
   /** Os movimentos não apagados com rateio próprio. */
   listWithSplit(): Promise<readonly IMovement[]>;
   /** Os movimentos não apagados que alguma recorrência reconheceu. */

@@ -52,6 +52,8 @@ export type IBillItemView =
       readonly kind: 'PROJECTED';
       readonly purchaseKey: string;
       readonly description: string;
+      /** O apelido da compra; `null` = o nome do banco. */
+      readonly label: string | null;
       readonly amountCents: number;
       readonly installment: { readonly number: number; readonly total: number };
     }
@@ -85,6 +87,8 @@ export interface IPurchaseView {
   readonly installments: readonly IPurchaseInstallmentView[];
   /** O rateio da compra, que vale para todas as parcelas. */
   readonly split: ISplitView | null;
+  /** O apelido da compra; `null` = o nome do banco. */
+  readonly label: string | null;
 }
 
 export interface IBillDetailView {

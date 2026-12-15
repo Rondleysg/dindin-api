@@ -250,7 +250,7 @@ export class PersonService {
         scope: 'MOVEMENT',
         key: movement.id,
         accountId: movement.accountId,
-        description: movement.description,
+        description: movement.manual.label ?? movement.description,
         shares: movement.manual.split ?? movement.annotation?.split ?? [],
         sign: classification === 'REFUND' ? -1 : 1,
         installments: [
@@ -274,7 +274,7 @@ export class PersonService {
         scope: 'PURCHASE',
         key: purchase.key,
         accountId: split.accountId,
-        description: purchase.description,
+        description: purchase.label ?? purchase.description,
         shares: split.shares,
         sign: purchase.isRefund ? -1 : 1,
         installments: purchase.installments.map((installment) => ({

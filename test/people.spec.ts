@@ -57,6 +57,7 @@ interface IPersonDetailBody {
 interface IMovementBody {
   id: string;
   description: string;
+  label: string | null;
   amountCents: number;
   annotation: { classification: string; personId: string | null; personSource: string | null };
   split: { scope: string; purchaseKey: string | null; shares: unknown[] } | null;
@@ -274,6 +275,38 @@ describe('pessoas e rateio', () => {
       expect((await api.delete(`/api/movements/${pizza.id}/split`)).status).toBe(204);
       expect((await detail(ana.id)).person.balance.outstandingCents).toBe(0);
       expect((await movementBy('PIZZARIA DO TESTE')).split).toBeNull();
+    });
+
+    it('o apelido vale para a compra inteira e aparece na agenda e no extrato', async () => {
+      const ana = await person('Ana');
+      const tv = await movementBy('LOJA DE TV 1/3');
+      await split(tv.id, [{ personId: ana.id, amountCents: 30_000 }]);
+
+      const labeled = await api.put(`/api/movements/${tv.id}/label`, { label: '  televisão  ' });
+      expect(labeled.status).toBe(200);
+      expect(labeled.body).toEqual({ label: { scope: 'PURCHASE', label: 'televisão' } });
+      expect((await movementBy('LOJA DE TV 1/3')).label).toBe('televisão');
+      const { schedule } = await detail(ana.id);
+      expect(schedule.map((e) => e.description)).toEqual(['televisão', 'televisão', 'televisão']);
+      const bill = await api.get(`/api/cards/${await cardId()}/bills/${OPEN_MONTH}`);
+      const projected = (
+        bill.body as { items: { kind: string; label?: string | null }[] }
+      ).items.filter((item) => item.kind === 'PROJECTED');
+      expect(projected.every((item) => item.label === 'televisão')).toBe(true);
+
+      // Num lançamento solto, o apelido fica nele.
+      const pizza = await movementBy('PIZZARIA DO TESTE');
+      const loose = await api.put(`/api/movements/${pizza.id}/label`, { label: 'jantar' });
+      expect(loose.body).toEqual({ label: { scope: 'MOVEMENT', label: 'jantar' } });
+      expect((await movementBy('PIZZARIA DO TESTE')).label).toBe('jantar');
+
+      // `null` volta ao nome do banco; vazio é recusado.
+      await api.put(`/api/movements/${tv.id}/label`, { label: null });
+      expect((await movementBy('LOJA DE TV 1/3')).label).toBeNull();
+      expect((await api.put(`/api/movements/${pizza.id}/label`, { label: '   ' })).status).toBe(
+        422,
+      );
+      expect((await api.put('/api/movements/nao-existe/label', { label: 'x' })).status).toBe(404);
     });
 
     it('a parcela rateia a compra inteira: as projetadas entram na agenda, com o vencimento da fatura', async () => {

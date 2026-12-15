@@ -100,6 +100,7 @@ interface IMovementRecord extends Omit<IMovementFacts, 'installment' | 'provider
     loan?: { loanId?: IId | null } | null;
     split?: IShareRecord[] | null;
     allocations?: IAllocationRecord[] | null;
+    label?: string | null;
   } | null;
   annotation?: IAnnotationRecord | null;
   deletedAt: Date | null;
@@ -175,6 +176,7 @@ function toMovement(record: IMovementRecord): IMovement {
       loan: record.manual?.loan ? { loanId: idOrNull(record.manual.loan.loanId) } : null,
       split: record.manual?.split ? toShares(record.manual.split) : null,
       allocations: record.manual?.allocations ? toAllocations(record.manual.allocations) : null,
+      label: record.manual?.label ?? null,
     },
     annotation: record.annotation ? toAnnotation(record.annotation) : null,
     deletedAt: record.deletedAt ?? null,
@@ -455,6 +457,14 @@ export class MovementRepository implements IMovementRepository {
     await MovementModel.updateOne(
       { _id: id, deletedAt: null },
       { $set: { 'manual.split': shares ? toShareRecords(shares) : null } },
+    );
+  }
+
+  async setLabel(id: string, label: string | null): Promise<void> {
+    if (!isValidObjectId(id)) return;
+    await MovementModel.updateOne(
+      { _id: id, deletedAt: null },
+      { $set: { 'manual.label': label } },
     );
   }
 
