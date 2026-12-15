@@ -29,6 +29,14 @@ interface IPersonBody {
   balance: IBalanceBody;
 }
 
+interface IMonthBody {
+  month: string;
+  toChargeCents: number;
+  dueCents: number;
+  overdueCents: number;
+  items: { kind: string; amountCents: number; overdue: boolean }[];
+}
+
 interface IScheduleEntryBody {
   scope: 'MOVEMENT' | 'PURCHASE';
   key: string;
@@ -308,6 +316,55 @@ describe('pessoas e rateio', () => {
   });
 
   describe('recebimentos', () => {
+    it('o mês da pessoa soma a parte que vence nele e a parcela do empréstimo', async () => {
+      const ana = await person('Ana');
+      const pizza = await movementBy('PIZZARIA DO TESTE');
+      await split(pizza.id, [
+        { personId: ana.id, amountCents: 4_000 },
+        { personId: null, amountCents: 6_000 },
+      ]);
+      const due = (await detail(ana.id)).schedule[0]!.dueDate;
+      const month = monthOf(due);
+      const loan = await api.post('/api/loans', {
+        personId: ana.id,
+        principalCents: 10_000,
+        installmentsCount: 2,
+        installmentCents: 6_000,
+        frequency: 'MONTHLY',
+        lentOn: addDays(`${month}-01`, -1),
+        firstDueDate: `${month}-20`,
+      });
+      expect(loan.status).toBe(201);
+
+      const response = await api.get('/api/people').query({ month });
+      expect(response.status).toBe(200);
+      const [found] = (response.body as { people: (IPersonBody & { month: IMonthBody })[] }).people;
+      expect(found!.month).toMatchObject({
+        month,
+        toChargeCents: 10_000,
+        dueCents: 10_000,
+        overdueCents: 0,
+      });
+      expect(found!.month.items.map((i) => [i.kind, i.amountCents])).toEqual(
+        expect.arrayContaining([
+          ['SHARE', 4_000],
+          ['LOAN', 6_000],
+        ]),
+      );
+
+      // No mês seguinte, o que não foi pago vira atraso, e a parcela 2 vence.
+      const next = await api.get(`/api/people/${ana.id}`).query({
+        month: monthOf(addMonths(`${month}-01`, 1)),
+      });
+      expect((next.body as { person: { month: IMonthBody } }).person.month).toMatchObject({
+        toChargeCents: 16_000,
+        overdueCents: 10_000,
+        dueCents: 6_000,
+      });
+
+      expect((await api.get('/api/people').query({ month: '2026-13' })).status).toBe(422);
+    });
+
     it('parcial e a maior; a regra "contraparte → pessoa" pega o próximo', async () => {
       const ana = await person('Ana');
       const pizza = await movementBy('PIZZARIA DO TESTE');

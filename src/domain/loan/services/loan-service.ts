@@ -4,6 +4,7 @@ import { matchableText } from '@domain/classification/entity/text';
 import { type ReclassifyService } from '@domain/classification/services/reclassify-service';
 import { type IMovement } from '@domain/movement/entity/movement';
 import { allocationsOf } from '@domain/classification/entity/allocation';
+import { type IMonthLoan } from '@domain/person/services/person-month';
 import { type IMovementRepository } from '@domain/movement/repository/i-movement-repository';
 import { type IPersonRepository } from '@domain/person/repository/i-person-repository';
 import {
@@ -256,6 +257,28 @@ export class LoanService {
         .filter((m) => m.annotation?.classification === 'LOAN_DISBURSEMENT')
         .map((m) => movementView(m)),
     };
+  }
+
+  /**
+   * Os empréstimos de pé de cada pessoa, com o que foi pago em cada parcela:
+   * o que a tela de pessoas cobra no mês. O dado como perdido fica de fora.
+   */
+  async byPerson(): Promise<ReadonlyMap<string, readonly IMonthLoan[]>> {
+    const result = new Map<string, IMonthLoan[]>();
+    for (const { analysis } of await this.analyzed()) {
+      const { loan } = analysis;
+      if (loan.status !== 'ACTIVE') continue;
+      result.set(loan.personId, [
+        ...(result.get(loan.personId) ?? []),
+        {
+          id: loan.id,
+          principalCents: loan.principalCents,
+          installmentsCount: loan.installmentsCount,
+          installments: analysis.installments,
+        },
+      ]);
+    }
+    return result;
   }
 
   async portfolio(): Promise<ILoanPortfolio> {

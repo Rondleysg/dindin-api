@@ -167,6 +167,13 @@ A numeração das etapas é única para este repositório e o [dindin-web](https
 | `DELETE /api/movements/:id/split` | Tira o rateio                                                                                        |
 | `GET` e `PATCH /api/settings`     | A data de início do saldo das pessoas (`startDate`, ou `null` para contar tudo)                      |
 
+**O mês de cada pessoa** (`month`, em `GET /api/people` e `GET /api/people/:id`, com `?month=AAAA-MM`; sem ele, o mês atual) diz quanto cobrar e por quê (`buildPersonMonth`):
+
+- no rateio, o que ela pagou, os estornos e o saldo inicial negativo quitam as dívidas da mais antiga para a mais nova. Entra o que vence até o fim do mês e ainda não foi coberto;
+- nos empréstimos de pé, entra o que falta de cada parcela que vence até o fim do mês. O dado como perdido fica de fora;
+- `toChargeCents` = `dueCents` (vence no mês) + `overdueCents` (venceu antes). `items` lista cada linha para a pessoa conferir;
+- o crédito do rateio (`creditCents`) não abate o empréstimo.
+
 **O rateio é uma anotação, e é editável.** A fatura vem do banco; o rateio só mexe no saldo das pessoas, que não é guardado: sai, a cada leitura, do saldo inicial, dos rateios e dos recebimentos. Mudar um rateio muda o saldo na hora e não toca na fatura.
 
 - **Σ das partes = valor**, quando o rateio é salvo. Num movimento solto, o valor dele. Numa parcela de cartão, o rateio vai para a **compra inteira** (a chave da etapa 4) e soma o total estimado dela; vale para todas as parcelas, inclusive as projetadas.

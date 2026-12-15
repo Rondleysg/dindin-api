@@ -171,6 +171,7 @@ export function createOpenFinanceModule(deps: {
     accountRepository,
     purchaseSplitRepository,
     cardService,
+    loansByPerson: () => loanService.byPerson(),
   });
 
   const listMovementsService = new ListMovementsService({ movementRepository, cardService });
