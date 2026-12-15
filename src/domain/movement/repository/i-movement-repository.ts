@@ -57,6 +57,15 @@ export interface IMovementPage {
   readonly total: number;
 }
 
+/** As somas de um dia, de uma classificação: o que entrou, o que saiu (positivo) e quantos. */
+export interface IMovementDayTotal {
+  readonly date: string;
+  readonly classification: IClassification;
+  readonly inCents: number;
+  readonly outCents: number;
+  readonly count: number;
+}
+
 export interface IMovementRepository {
   /**
    * Grava os fatos pelo id da Pluggy: o que não existe é criado, o que mudou é
@@ -82,6 +91,8 @@ export interface IMovementRepository {
     filter: IMovementFilter,
     page: { readonly page: number; readonly pageSize: number },
   ): Promise<IMovementPage>;
+  /** As somas por dia e por classificação, com o mesmo filtro de `list`. */
+  totalsByDay(filter: IMovementFilter): Promise<readonly IMovementDayTotal[]>;
   findById(id: string): Promise<IMovement | null>;
   /** Os ids que existem e não estão apagados, dentre `ids`. */
   existingIds(ids: readonly string[]): Promise<readonly string[]>;

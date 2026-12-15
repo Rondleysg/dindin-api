@@ -47,6 +47,9 @@ export const listMovementsQuerySchema = z
 
 export type IListMovementsQuery = z.infer<typeof listMovementsQuerySchema>;
 
+/** Os mesmos filtros da lista, sem página: o resumo soma o recorte inteiro. */
+export const summarizeMovementsQuerySchema = listMovementsQuerySchema;
+
 export const MAX_BULK_IDS = 200;
 const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'Id inválido');
 const MAX_TEXT = 120;
