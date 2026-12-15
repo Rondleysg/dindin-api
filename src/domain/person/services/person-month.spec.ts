@@ -25,6 +25,7 @@ const paid = (date: string, amountCents: number): IRepayment => ({
 
 const base = {
   month: '2026-12',
+  today: '2026-12-01',
   openingBalanceCents: 0,
   startDate: null,
   entries: [] as IScheduleEntry[],
@@ -33,6 +34,24 @@ const base = {
 };
 
 describe('buildPersonMonth', () => {
+  it('o que venceu no mês, antes de hoje, já conta como vencido', () => {
+    const month = buildPersonMonth({
+      ...base,
+      today: '2026-12-15',
+      entries: [entry('2026-12-04', 3_000, 'Dia 4'), entry('2026-12-20', 2_000, 'Dia 20')],
+    });
+    expect(month).toMatchObject({
+      toChargeCents: 5_000,
+      overdueCents: 3_000,
+      dueCents: 2_000,
+      nextDueDate: '2026-12-20',
+    });
+    expect(month.items.map((i) => [i.description, i.overdue])).toEqual([
+      ['Dia 4', true],
+      ['Dia 20', false],
+    ]);
+  });
+
   it('cobra o que vence no mês, e o futuro fica de fora', () => {
     const month = buildPersonMonth({
       ...base,

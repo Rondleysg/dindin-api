@@ -21,7 +21,7 @@ export interface IMonthItem {
   /** O valor cheio, antes do que já foi pago. */
   readonly totalCents: number;
   readonly installment: { readonly number: number; readonly total: number } | null;
-  /** Venceu antes do mês. */
+  /** Já venceu: antes do mês, ou antes de hoje. */
   readonly overdue: boolean;
   readonly projected: boolean;
   readonly loan: { readonly id: string; readonly principalCents: number } | null;
@@ -33,13 +33,13 @@ export interface IPersonMonth {
   readonly month: string;
   /** O que vence no mês mais o que ficou de antes, já descontado o que foi pago. */
   readonly toChargeCents: number;
-  /** A parte do que vence no mês. */
+  /** A parte do que vence no mês e ainda não venceu. */
   readonly dueCents: number;
-  /** A parte que venceu antes do mês e não foi paga. */
+  /** A parte que já venceu (antes do mês ou antes de hoje) e não foi paga. */
   readonly overdueCents: number;
   /** O que a pessoa pagou a mais que tudo o que deve no rateio, até o fim. */
   readonly creditCents: number;
-  /** O vencimento mais próximo dentro do mês, se houver. */
+  /** O próximo vencimento dentro do mês, a partir de hoje, se houver. */
   readonly nextDueDate: string | null;
   /** Em ordem de vencimento: primeiro o atrasado, depois o do mês. */
   readonly items: readonly IMonthItem[];
@@ -58,11 +58,16 @@ interface IDebt {
  * empréstimos, a parcela já traz o que foi pago. O crédito do rateio não
  * abate o empréstimo: os dois saldos ficam separados.
  *
+ * Vencido é o que venceu antes do mês ou antes de hoje: uma parte do dia 4,
+ * vista no dia 15, já venceu, mesmo sendo do mês.
+ *
  * Função pura. Recebe as partes e os recebimentos já recortados pela data de
  * início, como no saldo.
  */
 export function buildPersonMonth(input: {
   readonly month: string;
+  /** `YYYY-MM-DD`. */
+  readonly today: string;
   readonly openingBalanceCents: number;
   readonly startDate: string | null;
   readonly entries: readonly IScheduleEntry[];
@@ -71,6 +76,7 @@ export function buildPersonMonth(input: {
 }): IPersonMonth {
   const { month } = input;
   const inOrBefore = (date: string): boolean => monthOf(date) <= month;
+  const isOverdue = (date: string): boolean => monthOf(date) < month || date < input.today;
 
   const debts: IDebt[] = [];
   let pool = input.repayments.reduce((sum, r) => sum + r.amountCents, 0);
@@ -115,7 +121,7 @@ export function buildPersonMonth(input: {
     pool -= covered;
     const amountCents = item.totalCents - covered;
     if (amountCents > 0 && inOrBefore(item.dueDate)) {
-      items.push({ ...item, amountCents, overdue: monthOf(item.dueDate) < month });
+      items.push({ ...item, amountCents, overdue: isOverdue(item.dueDate) });
     }
   }
   const creditCents = Math.max(0, pool);
@@ -131,7 +137,7 @@ export function buildPersonMonth(input: {
         amountCents,
         totalCents: installment.amountCents,
         installment: { number: installment.number, total: loan.installmentsCount },
-        overdue: monthOf(installment.dueDate) < month,
+        overdue: isOverdue(installment.dueDate),
         projected: false,
         loan: { id: loan.id, principalCents: loan.principalCents },
       });
