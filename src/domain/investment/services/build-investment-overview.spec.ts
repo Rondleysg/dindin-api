@@ -276,7 +276,101 @@ describe('buildInvestmentOverview', () => {
       { date: '2026-12-08', cents: 105_500 },
     ]);
     // Subiu 10.500, dos quais 10.000 foram aplicação.
-    expect(overview.yieldSince).toEqual({ from: '2026-12-01', to: '2026-12-08', cents: 500 });
+    expect(overview.yieldSince).toEqual({
+      from: '2026-12-01',
+      to: '2026-12-08',
+      cents: 500,
+      scope: 'INVESTMENTS',
+      count: 2,
+    });
+  });
+
+  it('o dinheiro que sai de uma caixinha não vira perda no que rendeu', () => {
+    const overview = build(
+      [investment()],
+      [
+        { providerInvestmentId: 'p1', date: '2026-12-01', balanceCents: 104_000 },
+        { providerInvestmentId: 'reserve:r1', date: '2026-12-01', balanceCents: 300_000 },
+        { providerInvestmentId: 'p1', date: '2026-12-08', balanceCents: 105_000 },
+        { providerInvestmentId: 'reserve:r1', date: '2026-12-08', balanceCents: 50 },
+      ],
+      [
+        bankAccount({
+          reserves: [
+            { providerReserveId: 'r1', name: null, balanceCents: 50, rateType: null, rate: null },
+          ],
+        }),
+      ],
+    );
+
+    // A evolução mostra o saldo com a caixinha; o rendimento, só o do CDB.
+    expect(overview.evolution.at(-1)).toEqual({ date: '2026-12-08', cents: 105_050 });
+    expect(overview.yieldSince).toEqual(
+      expect.objectContaining({ cents: 1_000, scope: 'INVESTMENTS', count: 1 }),
+    );
+  });
+
+  it('um resgate no período não vira perda', () => {
+    const overview = build(
+      [
+        investment({
+          status: 'TOTAL_WITHDRAWAL',
+          balanceCents: 0,
+          transactions: [move('SELL', '2026-12-05', 100_300)],
+        }),
+      ],
+      [
+        { providerInvestmentId: 'p1', date: '2026-12-01', balanceCents: 100_000 },
+        { providerInvestmentId: 'p1', date: '2026-12-08', balanceCents: 0 },
+      ],
+    );
+
+    expect(overview.yieldSince).toEqual(expect.objectContaining({ cents: 300, count: 1 }));
+  });
+
+  it('só com caixinhas, ou com investimentos já sem dinheiro, não diz quanto rendeu', () => {
+    const reserveOnly = build(
+      [],
+      [
+        { providerInvestmentId: 'reserve:r1', date: '2026-12-01', balanceCents: 300_000 },
+        { providerInvestmentId: 'reserve:r1', date: '2026-12-08', balanceCents: 50 },
+      ],
+      [
+        bankAccount({
+          reserves: [
+            { providerReserveId: 'r1', name: null, balanceCents: 50, rateType: null, rate: null },
+          ],
+        }),
+      ],
+    );
+    expect(reserveOnly.yieldSince).toBeNull();
+
+    const emptied = build(
+      [
+        investment({
+          status: 'TOTAL_WITHDRAWAL',
+          balanceCents: 0,
+          transactions: [move('SELL', '2026-11-03', 100_300)],
+        }),
+      ],
+      [
+        { providerInvestmentId: 'p1', date: '2026-12-01', balanceCents: 0 },
+        { providerInvestmentId: 'p1', date: '2026-12-08', balanceCents: 0 },
+      ],
+    );
+    expect(emptied.yieldSince).toBeNull();
+  });
+
+  it('a aplicação do dia da primeira foto fica de fora: a foto já conta com ela', () => {
+    const overview = build(
+      [investment({ transactions: [move('BUY', '2026-12-01', 100_000)] })],
+      [
+        { providerInvestmentId: 'p1', date: '2026-12-01', balanceCents: 100_000 },
+        { providerInvestmentId: 'p1', date: '2026-12-08', balanceCents: 100_200 },
+      ],
+    );
+
+    expect(overview.yieldSince).toEqual(expect.objectContaining({ cents: 200 }));
   });
 
   it('com uma foto só, ainda não dá para dizer quanto rendeu', () => {
