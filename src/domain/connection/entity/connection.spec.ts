@@ -1,15 +1,20 @@
 import { type IAccount } from './account';
 import { type IConnection, toConnectionView } from './connection';
 
-function connection(name: string): IConnection {
+function connection(
+  name: string,
+  brand: { imageUrl: string | null; primaryColor: string | null } = {
+    imageUrl: null,
+    primaryColor: null,
+  },
+): IConnection {
   return {
     id: 'c-1',
     itemId: 'item-1',
     connector: {
       id: 200,
       name,
-      imageUrl: null,
-      primaryColor: null,
+      ...brand,
       isOpenFinance: false,
       isSandbox: false,
     },
@@ -71,6 +76,27 @@ describe('toConnectionView', () => {
   it('num conector direto, o nome é o do conector', () => {
     expect(toConnectionView(connection('Pluggy Bank'), [checking]).institution.name).toBe(
       'Pluggy Bank',
+    );
+  });
+
+  it('num conector direto, o logo e a cor são os do conector', () => {
+    const brand = { imageUrl: 'https://example.com/banco.svg', primaryColor: 'ef294b' };
+    expect(toConnectionView(connection('Pluggy Bank', brand), [checking]).institution).toEqual({
+      name: 'Pluggy Bank',
+      ...brand,
+    });
+  });
+
+  it('no Meu Pluggy, nada do logo e da cor da Pluggy: a cor vem do banco, se for conhecido', () => {
+    const pluggy = { imageUrl: 'https://example.com/pluggy.svg', primaryColor: 'ef294b' };
+    const bb = account({ institutionName: 'BANCO DO BRASIL S.A.' });
+    expect(toConnectionView(connection('MeuPluggy', pluggy), [card, bb]).institution).toEqual({
+      name: 'BANCO DO BRASIL S.A.',
+      imageUrl: null,
+      primaryColor: 'fcfc30',
+    });
+    expect(toConnectionView(connection('MeuPluggy', pluggy), [card, checking]).institution).toEqual(
+      { name: 'BANCO EXEMPLO S.A.', imageUrl: null, primaryColor: null },
     );
   });
 

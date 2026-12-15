@@ -1,5 +1,6 @@
 import { type IProviderConnector } from '@domain/open-finance/i-open-finance-provider';
 import { type IAccount, type IAccountView, toAccountView } from './account';
+import { bankColorOf } from './bank-colors';
 import { connectionAlerts, type IConnectionAlert } from './connection-alerts';
 
 /** Um item da Pluggy: uma instituição conectada. */
@@ -20,14 +21,18 @@ export interface IConnection {
   readonly createdAt: Date;
 }
 
+/** O banco como a tela mostra: nome, logo e cor. */
+export interface IInstitutionView {
+  readonly name: string;
+  readonly imageUrl: string | null;
+  /** Hex sem `#`, como a Pluggy manda. */
+  readonly primaryColor: string | null;
+}
+
 export interface IConnectionView {
   readonly id: string;
   readonly itemId: string;
-  readonly institution: {
-    readonly name: string;
-    readonly imageUrl: string | null;
-    readonly primaryColor: string | null;
-  };
+  readonly institution: IInstitutionView;
   readonly isOpenFinance: boolean;
   readonly isSandbox: boolean;
   readonly status: string;
@@ -54,6 +59,26 @@ export function institutionName(connection: IConnection, accounts: readonly IAcc
   return bank?.institutionName ?? connection.connector.name;
 }
 
+/**
+ * O banco com logo e cor. No agregador, o logo e a cor do conector são os da
+ * Pluggy: no lugar deles, a cor do banco pelo nome, quando é um conhecido, e
+ * nenhum logo.
+ */
+export function institutionView(
+  connection: IConnection,
+  accounts: readonly IAccount[],
+): IInstitutionView {
+  const name = institutionName(connection, accounts);
+  if (AGGREGATOR_CONNECTORS.has(connection.connector.name)) {
+    return { name, imageUrl: null, primaryColor: bankColorOf(name) };
+  }
+  return {
+    name,
+    imageUrl: connection.connector.imageUrl,
+    primaryColor: connection.connector.primaryColor,
+  };
+}
+
 export function toConnectionView(
   connection: IConnection,
   accounts: readonly IAccount[],
@@ -62,11 +87,7 @@ export function toConnectionView(
   return {
     id: connection.id,
     itemId: connection.itemId,
-    institution: {
-      name: institutionName(connection, accounts),
-      imageUrl: connection.connector.imageUrl,
-      primaryColor: connection.connector.primaryColor,
-    },
+    institution: institutionView(connection, accounts),
     isOpenFinance: connection.connector.isOpenFinance,
     isSandbox: connection.connector.isSandbox,
     status: connection.status,
