@@ -10,13 +10,18 @@ import {
 import {
   type IAnnotationUpdate,
   type IManualPatch,
+  type IMovementDayTotal,
   type IMovementFilter,
   type IMovementPage,
   type IMovementRepository,
   type INewManualMovement,
   type IUpsertResult,
 } from '@domain/movement/repository/i-movement-repository';
-import { type IAnnotation, needsReview } from '@domain/classification/entity/annotation';
+import {
+  type IAnnotation,
+  type IClassification,
+  needsReview,
+} from '@domain/classification/entity/annotation';
 import { type IShare } from '@domain/person/entity/share';
 import { MovementModel } from '@infrastructure/database/models/m-movement';
 
@@ -190,6 +195,37 @@ function chunks<T>(items: readonly T[]): T[][] {
   return result;
 }
 
+/**
+ * O filtro do extrato em consulta do Mongo. `null` quando ele não pode achar
+ * nada (uma conta ou categoria que não é id), para nem ir ao banco.
+ */
+function queryOf(filter: IMovementFilter): Record<string, unknown> | null {
+  const accountIds = filter.accountIds?.filter((id) => isValidObjectId(id));
+  if (filter.accountIds && accountIds?.length === 0) return null;
+  if (filter.categoryId && !isValidObjectId(filter.categoryId)) return null;
+
+  const query: Record<string, unknown> = { deletedAt: null };
+  if (accountIds) query.accountId = { $in: accountIds.map((id) => new Types.ObjectId(id)) };
+  if (filter.status) query.status = filter.status;
+  if (filter.from || filter.to) {
+    query.date = {
+      ...(filter.from ? { $gte: filter.from } : {}),
+      ...(filter.to ? { $lte: filter.to } : {}),
+    };
+  }
+  if (filter.needsReview !== undefined) query.needsReview = filter.needsReview;
+  if (filter.classification) query['annotation.classification'] = filter.classification;
+  if (filter.categoryId !== undefined) {
+    query['annotation.categoryId'] = objectIdOrNull(filter.categoryId);
+  }
+  if (filter.text) {
+    // O texto é literal: nada do que se digita vira expressão regular.
+    const contains = new RegExp(filter.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    query.$or = [{ description: contains }, { counterpartyName: contains }];
+  }
+  return query;
+}
+
 function validObjectIds(ids: readonly string[]): Types.ObjectId[] {
   return ids.filter((id) => isValidObjectId(id)).map((id) => new Types.ObjectId(id));
 }
@@ -265,31 +301,8 @@ export class MovementRepository implements IMovementRepository {
     filter: IMovementFilter,
     page: { readonly page: number; readonly pageSize: number },
   ): Promise<IMovementPage> {
-    const accountIds = filter.accountIds?.filter((id) => isValidObjectId(id));
-    // Pediu contas, mas nenhuma é um id válido: nada a mostrar, sem ir ao banco.
-    if (filter.accountIds && accountIds?.length === 0) return { items: [], total: 0 };
-    if (filter.categoryId && !isValidObjectId(filter.categoryId)) return { items: [], total: 0 };
-
-    const query: Record<string, unknown> = { deletedAt: null };
-    if (accountIds) query.accountId = { $in: accountIds.map((id) => new Types.ObjectId(id)) };
-    if (filter.status) query.status = filter.status;
-    if (filter.from || filter.to) {
-      query.date = {
-        ...(filter.from ? { $gte: filter.from } : {}),
-        ...(filter.to ? { $lte: filter.to } : {}),
-      };
-    }
-    if (filter.needsReview !== undefined) query.needsReview = filter.needsReview;
-    if (filter.classification) query['annotation.classification'] = filter.classification;
-    if (filter.categoryId !== undefined) {
-      query['annotation.categoryId'] = objectIdOrNull(filter.categoryId);
-    }
-    if (filter.text) {
-      // O texto é literal: nada do que se digita vira expressão regular.
-      const contains = new RegExp(filter.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-      query.$or = [{ description: contains }, { counterpartyName: contains }];
-    }
-
+    const query = queryOf(filter);
+    if (!query) return { items: [], total: 0 };
     const [records, total] = await Promise.all([
       MovementModel.find(query)
         .sort({ date: -1, occurredAt: -1, _id: -1 })
@@ -299,6 +312,37 @@ export class MovementRepository implements IMovementRepository {
       MovementModel.countDocuments(query),
     ]);
     return { items: records.map(toMovement), total };
+  }
+
+  async totalsByDay(filter: IMovementFilter): Promise<readonly IMovementDayTotal[]> {
+    const query = queryOf(filter);
+    if (!query) return [];
+    const rows = await MovementModel.aggregate<{
+      _id: { date: string; classification: IClassification };
+      inCents: number;
+      outCents: number;
+      count: number;
+    }>([
+      { $match: query },
+      {
+        $group: {
+          _id: { date: '$date', classification: '$annotation.classification' },
+          inCents: { $sum: { $cond: [{ $gt: ['$amountCents', 0] }, '$amountCents', 0] } },
+          outCents: {
+            $sum: { $cond: [{ $lt: ['$amountCents', 0] }, { $abs: '$amountCents' }, 0] },
+          },
+          count: { $sum: 1 },
+        },
+      },
+      { $sort: { '_id.date': 1 } },
+    ]);
+    return rows.map((row) => ({
+      date: row._id.date,
+      classification: row._id.classification,
+      inCents: row.inCents,
+      outCents: row.outCents,
+      count: row.count,
+    }));
   }
 
   async findById(id: string): Promise<IMovement | null> {

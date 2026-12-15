@@ -1,6 +1,7 @@
 import { type Request, type RequestHandler, type Response, type Router } from 'express';
 import { type ListMovementsService } from '@domain/movement/services/list-movements-service';
 import { type ManualMovementService } from '@domain/movement/services/manual-movement-service';
+import { type SummarizeMovementsService } from '@domain/movement/services/summarize-movements-service';
 import { type AnnotateMovementService } from '@domain/classification/services/annotate-movement-service';
 import { parseQuery, validateBody } from '@application/middlewares/validator-middleware';
 import {
@@ -10,15 +11,31 @@ import {
   type IAnnotateMovementBody,
   type IBulkAnnotateBody,
   type ICreateManualMovementBody,
+  type IListMovementsQuery,
   listMovementsQuerySchema,
+  summarizeMovementsQuerySchema,
 } from '@application/schemas/movement-schemas';
+import { type IMovementFilter } from '@domain/movement/repository/i-movement-repository';
 import { type IController } from './i-controller';
 
 export interface IMovementControllerDeps {
   readonly listMovementsService: ListMovementsService;
+  readonly summarizeMovementsService: SummarizeMovementsService;
   readonly annotateMovementService: AnnotateMovementService;
   readonly manualMovementService: ManualMovementService;
   readonly authMiddleware: RequestHandler;
+}
+
+/** A query do extrato no filtro do repositório. */
+function filterOf(query: Omit<IListMovementsQuery, 'page' | 'pageSize'>): IMovementFilter {
+  const { accountId, review, q, categoryId, ...rest } = query;
+  return {
+    ...rest,
+    ...(categoryId !== undefined ? { categoryId } : {}),
+    ...(accountId && accountId.length > 0 ? { accountIds: accountId } : {}),
+    ...(review !== undefined ? { needsReview: review } : {}),
+    ...(q ? { text: q } : {}),
+  };
 }
 
 export class MovementController implements IController {
@@ -27,6 +44,7 @@ export class MovementController implements IController {
   initRoutes(router: Router): void {
     const { authMiddleware } = this.deps;
     router.get('/movements', authMiddleware, this.list);
+    router.get('/movements/summary', authMiddleware, this.summarize);
     router.post(
       '/movements',
       authMiddleware,
@@ -49,15 +67,20 @@ export class MovementController implements IController {
   }
 
   private readonly list = async (req: Request, res: Response): Promise<void> => {
-    const { accountId, review, q, ...query } = parseQuery(listMovementsQuerySchema, req.query);
-    res.status(200).json(
-      await this.deps.listMovementsService.execute({
-        ...query,
-        ...(accountId && accountId.length > 0 ? { accountIds: accountId } : {}),
-        ...(review !== undefined ? { needsReview: review } : {}),
-        ...(q ? { text: q } : {}),
-      }),
-    );
+    const { page, pageSize, ...query } = parseQuery(listMovementsQuerySchema, req.query);
+    res
+      .status(200)
+      .json(await this.deps.listMovementsService.execute({ ...filterOf(query), page, pageSize }));
+  };
+
+  private readonly summarize = async (req: Request, res: Response): Promise<void> => {
+    // A página não importa aqui: o resumo soma o recorte inteiro.
+    const {
+      page: _page,
+      pageSize: _pageSize,
+      ...query
+    } = parseQuery(summarizeMovementsQuerySchema, req.query);
+    res.status(200).json(await this.deps.summarizeMovementsService.execute(filterOf(query)));
   };
 
   private readonly create = async (req: Request, res: Response): Promise<void> => {

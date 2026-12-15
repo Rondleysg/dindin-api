@@ -6,6 +6,7 @@ import { ListConnectionsService } from '@domain/connection/services/list-connect
 import { SyncConnectionService } from '@domain/connection/services/sync-connection-service';
 import { SyncAllConnectionsService } from '@domain/connection/services/sync-all-connections-service';
 import { ListMovementsService } from '@domain/movement/services/list-movements-service';
+import { SummarizeMovementsService } from '@domain/movement/services/summarize-movements-service';
 import { ManualMovementService } from '@domain/movement/services/manual-movement-service';
 import { AccountService } from '@domain/connection/services/account-service';
 import { ReclassifyService } from '@domain/classification/services/reclassify-service';
@@ -224,6 +225,7 @@ export function createOpenFinanceModule(deps: {
     }),
     new MovementController({
       listMovementsService,
+      summarizeMovementsService: new SummarizeMovementsService({ movementRepository }),
       annotateMovementService,
       manualMovementService: new ManualMovementService({
         movementRepository,
