@@ -94,14 +94,20 @@ export interface IInvestmentOverview {
   /** Um ponto por dia em que houve foto, nos últimos {@link EVOLUTION_DAYS} dias. */
   readonly evolution: readonly { readonly date: string; readonly cents: number }[];
   /**
-   * Quanto rendeu entre a primeira e a última foto: a variação do saldo menos
-   * o que foi aplicado e mais o que foi resgatado no período. Nulo com menos
-   * de dois dias de foto.
+   * Quanto os investimentos renderam entre a primeira e a última foto deles: a
+   * variação do saldo menos o que foi aplicado e mais o que foi resgatado no
+   * período. As caixinhas ficam de fora: o banco não manda as entradas e
+   * saídas delas, e o dinheiro que sai de uma caixinha viraria perda. Nulo com
+   * menos de dois dias de foto ou sem investimento com dinheiro no período.
    */
   readonly yieldSince: {
     readonly from: string;
     readonly to: string;
     readonly cents: number;
+    /** O que entra na conta: só os investimentos, sem as caixinhas. */
+    readonly scope: 'INVESTMENTS';
+    /** Quantos investimentos tiveram dinheiro ou movimento no período. */
+    readonly count: number;
   } | null;
   readonly month: {
     readonly month: string;
@@ -185,6 +191,50 @@ function evolutionOf(
       }
       return { date, cents: sum([...latest.values()]) };
     });
+}
+
+/**
+ * Quanto os investimentos renderam entre a primeira e a última foto deles, sem
+ * as caixinhas (ver {@link IInvestmentOverview.yieldSince}). As aplicações e
+ * resgates do dia da primeira foto ficam de fora: a foto daquele dia já conta
+ * com eles.
+ */
+function yieldOf(
+  investments: readonly IInvestment[],
+  snapshots: readonly IInvestmentSnapshot[],
+): IInvestmentOverview['yieldSince'] {
+  const evolution = evolutionOf(
+    snapshots,
+    new Set(investments.map((investment) => investment.providerInvestmentId)),
+  );
+  const first = evolution[0];
+  const last = evolution.at(-1);
+  if (!first || !last || first.date >= last.date) return null;
+
+  const inPeriod = (t: IInvestmentTransaction): boolean =>
+    t.date > first.date && t.date <= last.date;
+  const flows = sum(
+    investments.flatMap((investment) =>
+      investment.transactions
+        .filter(inPeriod)
+        .map((t) => (t.type === 'BUY' ? t.amountCents : t.type === 'SELL' ? -t.amountCents : 0)),
+    ),
+  );
+  const withMoney = new Set(
+    snapshots.filter((s) => s.balanceCents > 0).map((s) => s.providerInvestmentId),
+  );
+  const count = investments.filter(
+    (investment) =>
+      withMoney.has(investment.providerInvestmentId) || investment.transactions.some(inPeriod),
+  ).length;
+  if (count === 0) return null;
+  return {
+    from: first.date,
+    to: last.date,
+    cents: last.cents - first.cents - flows,
+    scope: 'INVESTMENTS',
+    count,
+  };
 }
 
 /**
@@ -304,19 +354,10 @@ export function buildInvestmentOverview(input: IInvestmentOverviewInput): IInves
     input.snapshots.filter((s) => s.date >= from && s.date <= today),
     known,
   );
-  const first = evolution[0];
-  const last = evolution.at(-1);
-  let yieldSince: IInvestmentOverview['yieldSince'] = null;
-  if (first && last && first.date < last.date) {
-    const flows = sum(
-      brl.flatMap((investment) =>
-        investment.transactions
-          .filter((t) => t.date > first.date && t.date <= last.date)
-          .map((t) => (t.type === 'BUY' ? t.amountCents : t.type === 'SELL' ? -t.amountCents : 0)),
-      ),
-    );
-    yieldSince = { from: first.date, to: last.date, cents: last.cents - first.cents - flows };
-  }
+  const yieldSince = yieldOf(
+    brl,
+    input.snapshots.filter((s) => s.date >= from && s.date <= today),
+  );
 
   const realizedKnown = closed.filter((investment) => investment.profitCents !== null);
   return {
