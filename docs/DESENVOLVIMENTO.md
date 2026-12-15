@@ -171,7 +171,7 @@ A numeração das etapas é única para este repositório e o [dindin-web](https
 
 - no rateio, o que ela pagou, os estornos e o saldo inicial negativo quitam as dívidas da mais antiga para a mais nova. Entra o que vence até o fim do mês e ainda não foi coberto;
 - nos empréstimos de pé, entra o que falta de cada parcela que vence até o fim do mês. O dado como perdido fica de fora;
-- `toChargeCents` = `dueCents` (vence no mês) + `overdueCents` (venceu antes). `items` lista cada linha para a pessoa conferir;
+- `toChargeCents` = `dueCents` (vence no mês e ainda não venceu) + `overdueCents` (venceu antes do mês ou antes de hoje). `items` lista cada linha para a pessoa conferir;
 - o crédito do rateio (`creditCents`) não abate o empréstimo.
 
 **O rateio é uma anotação, e é editável.** A fatura vem do banco; o rateio só mexe no saldo das pessoas, que não é guardado: sai, a cada leitura, do saldo inicial, dos rateios e dos recebimentos. Mudar um rateio muda o saldo na hora e não toca na fatura.

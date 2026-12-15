@@ -174,12 +174,13 @@ export class PersonService {
   private monthOf(
     person: IPerson,
     ledger: ILedger,
-    ledgers: { readonly startDate: string | null },
+    ledgers: { readonly startDate: string | null; readonly today: string },
     loans: ReadonlyMap<string, readonly IMonthLoan[]>,
     month: string,
   ): IPersonMonth {
     return buildPersonMonth({
       month,
+      today: ledgers.today,
       openingBalanceCents: person.openingBalanceCents,
       startDate: ledgers.startDate,
       entries: ledger.entries,

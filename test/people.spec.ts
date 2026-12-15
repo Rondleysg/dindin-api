@@ -331,8 +331,8 @@ describe('pessoas e rateio', () => {
         installmentsCount: 2,
         installmentCents: 6_000,
         frequency: 'MONTHLY',
-        lentOn: addDays(`${month}-01`, -1),
-        firstDueDate: `${month}-20`,
+        lentOn: addDays(due, -30),
+        firstDueDate: due,
       });
       expect(loan.status).toBe(201);
 
@@ -342,8 +342,9 @@ describe('pessoas e rateio', () => {
       expect(found!.month).toMatchObject({
         month,
         toChargeCents: 10_000,
-        dueCents: 10_000,
-        overdueCents: 0,
+        // A pizza e a 1ª parcela vencem num dia que já passou: já venceram.
+        dueCents: 0,
+        overdueCents: 10_000,
       });
       expect(found!.month.items.map((i) => [i.kind, i.amountCents])).toEqual(
         expect.arrayContaining([
