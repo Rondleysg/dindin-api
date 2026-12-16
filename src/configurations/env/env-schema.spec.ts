@@ -44,6 +44,7 @@ describe('parseEnv', () => {
         REFRESH_TOKEN_TTL_DAYS: 30,
         PLUGGY_BASE_URL: 'https://api.pluggy.ai',
         SYNC_INTERVAL_HOURS: 1,
+        TRUST_PROXY_HOPS: 1,
       },
     });
   });
@@ -88,6 +89,12 @@ describe('parseEnv', () => {
         expect(result.issues.join('\n')).toContain('PLUGGY_CLIENT_SECRET');
       }
     });
+  });
+
+  it('aceita 2 proxies na frente da API e recusa número negativo', () => {
+    const two = parseEnv({ ...minimal, TRUST_PROXY_HOPS: '2' });
+    expect(two.success && two.env.TRUST_PROXY_HOPS).toBe(2);
+    expect(parseEnv({ ...minimal, TRUST_PROXY_HOPS: '-1' }).success).toBe(false);
   });
 
   describe('sync automático e Sentry', () => {

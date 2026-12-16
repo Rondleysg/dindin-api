@@ -43,6 +43,13 @@ export const envSchema = z
     PLUGGY_CLIENT_SECRET: optionalText,
     PLUGGY_BASE_URL: z.string().url().default('https://api.pluggy.ai'),
 
+    /*
+     * Quantos proxies há na frente da API, para ler o IP certo no rate limit e
+     * na auditoria. 1 é um proxy só (Caddy, nginx, Render); 2, a tela na
+     * Vercel repassando `/api` para o Render.
+     */
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),
+
     /* De quantas em quantas horas o job sincroniza as conexões. 0 desliga. */
     SYNC_INTERVAL_HOURS: z.coerce.number().min(0).max(24).default(1),
 
