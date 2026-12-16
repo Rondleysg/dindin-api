@@ -49,11 +49,12 @@ O comando pede a senha sem mostrá-la. Com o Docker, ele usa o Mongo do compose 
 
 ## Variáveis
 
-| Variável              | Padrão | O que faz                                                                  |
-| --------------------- | ------ | -------------------------------------------------------------------------- |
-| `SYNC_INTERVAL_HOURS` | `1`    | Intervalo do sync automático. `0` desliga (o botão "Sincronizar" continua) |
-| `SENTRY_DSN`          | vazio  | Liga o reporte de erros ao Sentry                                          |
-| `LOG_LEVEL`           | `info` | `debug` mostra cada chamada à Pluggy (só método, rota e status)            |
+| Variável              | Padrão | O que faz                                                                                                   |
+| --------------------- | ------ | ----------------------------------------------------------------------------------------------------------- |
+| `SYNC_INTERVAL_HOURS` | `1`    | Intervalo do sync automático. `0` desliga (o botão "Sincronizar" continua)                                  |
+| `TRUST_PROXY_HOPS`    | `1`    | Quantos proxies há na frente da API, para ler o IP certo. `2` com a tela na Vercel repassando para o Render |
+| `SENTRY_DSN`          | vazio  | Liga o reporte de erros ao Sentry                                                                           |
+| `LOG_LEVEL`           | `info` | `debug` mostra cada chamada à Pluggy (só método, rota e status)                                             |
 
 As demais estão no `.env.example`.
 
