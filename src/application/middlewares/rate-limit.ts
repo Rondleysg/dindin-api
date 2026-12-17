@@ -59,3 +59,14 @@ export function createMcpRateLimit(): RateLimitRequestHandler {
     message: { code: 'RATE_LIMITED', message: 'Muitas requisições. Aguarde um minuto.' },
   });
 }
+
+/** OAuth do MCP (registro e troca de código): um app conecta poucas vezes. */
+export function createOAuthRateLimit(): RateLimitRequestHandler {
+  return rateLimit({
+    windowMs: 15 * 60_000,
+    limit: 30,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { code: 'RATE_LIMITED', message: 'Muitas requisições. Aguarde alguns minutos.' },
+  });
+}

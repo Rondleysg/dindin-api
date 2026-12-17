@@ -22,6 +22,9 @@ import { createAccountDataModule } from '@configurations/factory/account-data-fa
 import { env, isProduction } from '@configurations/env/env';
 import { ApiTokenController } from '@application/controllers/api-token-controller';
 import { mountMcp } from '@application/mcp/mcp-route';
+import { mountOAuthMetadata, OAuthController } from '@application/controllers/oauth-controller';
+import { OAuthService } from '@domain/oauth/services/oauth-service';
+import { OAuthRepository } from '@infrastructure/database/repositories/oauth-repository';
 import { ApiTokenService } from '@domain/api-token/services/api-token-service';
 import { ApiTokenRepository } from '@infrastructure/database/repositories/api-token-repository';
 import { AuditRepository } from '@infrastructure/database/repositories/audit-repository';
@@ -30,6 +33,8 @@ import { type SyncAllConnectionsService } from '@domain/connection/services/sync
 
 export interface ICreateAppOptions {
   readonly health?: IHealthDeps;
+  /** O endereço público; sem ele, vale o do ambiente. Liga o OAuth do MCP. */
+  readonly publicUrl?: string;
   /** Os testes injetam o provedor falso; sem isto, vale o do ambiente. */
   readonly openFinanceProvider?: IOpenFinanceProvider;
 }
@@ -100,11 +105,23 @@ export function createApplication(options: ICreateAppOptions = {}): IApplication
     auditRepository,
   });
 
+  const publicUrl = options.publicUrl ?? env.PUBLIC_URL;
+  const oauthService = publicUrl
+    ? new OAuthService({
+        oauthRepository: new OAuthRepository(),
+        apiTokenService,
+        issuer: publicUrl,
+      })
+    : null;
+
   const controllers: readonly IController[] = [
     new HealthController(options.health ?? { isDatabaseReady }),
     auth.controller,
     ...openFinance.controllers,
     new ApiTokenController({ apiTokenService, authMiddleware: auth.authMiddleware }),
+    ...(oauthService
+      ? [new OAuthController({ oauthService, authMiddleware: auth.authMiddleware })]
+      : []),
     createAccountDataModule({
       provider,
       authMiddleware: auth.authMiddleware,
@@ -118,7 +135,13 @@ export function createApplication(options: ICreateAppOptions = {}): IApplication
     controller.initRoutes(apiRouter);
   }
   app.use('/api', apiRouter);
-  mountMcp(app, { apiTokenService, auditRepository, services: openFinance.services });
+  if (publicUrl) mountOAuthMetadata(app, publicUrl);
+  mountMcp(app, {
+    apiTokenService,
+    auditRepository,
+    services: openFinance.services,
+    publicUrl: publicUrl ?? null,
+  });
 
   app.use(notFoundMiddleware);
   app.use(errorMiddleware);

@@ -49,6 +49,16 @@ describe('parseEnv', () => {
     });
   });
 
+  it('o endereço público é opcional, sem barra no fim, e precisa ser URL', () => {
+    const none = parseEnv({ ...minimal, PUBLIC_URL: '' });
+    expect(none.success && none.env.PUBLIC_URL).toBeUndefined();
+
+    const set = parseEnv({ ...minimal, PUBLIC_URL: 'https://dindin.example/' });
+    expect(set.success && set.env.PUBLIC_URL).toBe('https://dindin.example');
+
+    expect(parseEnv({ ...minimal, PUBLIC_URL: 'dindin' }).success).toBe(false);
+  });
+
   it('separa as origens de CORS e descarta vazios', () => {
     const result = parseEnv({
       ...minimal,
