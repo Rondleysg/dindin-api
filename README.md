@@ -185,6 +185,8 @@ O Dindin tem um servidor MCP, que deixa um assistente como o Claude consultar os
    }
    ```
 
+4. No Claude na web, no celular e no Claude Duet, o Dindin entra como **conector**, sem chave. Com `PUBLIC_URL` preenchida ([DEPLOY.md](DEPLOY.md#variáveis)), vá em **Configurações → Conectores → Adicionar conector personalizado** e cole `https://<seu endereço>/mcp`. O Claude abre a tela do Dindin, você entra, escolhe **só ler** ou **ler e anotar** e autoriza. A chave criada aparece em configurações com o nome do app, e revogar desconecta.
+
 Peça, por exemplo, "revise o meu mês no Dindin" (há um prompt pronto, `revisar_o_mes`) ou "quanto eu gastei com mercado em novembro?".
 
 > **Privacidade.** O que o assistente lê vai para a empresa que o oferece. Crie uma chave por assistente e revogue em configurações a que não usar mais. Cada anotação feita por um assistente aparece nos acessos, com o nome da chave.

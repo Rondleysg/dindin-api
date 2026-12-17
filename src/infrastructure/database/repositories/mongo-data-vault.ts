@@ -7,6 +7,7 @@ export const EXPORT_EXCLUDED_COLLECTIONS: ReadonlySet<string> = new Set(['sessio
 const EXPORT_HIDDEN_FIELDS: Readonly<Record<string, string>> = {
   users: '-passwordHash',
   api_tokens: '-tokenHash',
+  oauth_codes: '-codeHash',
 };
 
 function registeredModels(): Model<unknown>[] {

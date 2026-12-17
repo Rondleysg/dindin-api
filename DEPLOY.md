@@ -53,6 +53,7 @@ O comando pede a senha sem mostrá-la. Com o Docker, ele usa o Mongo do compose 
 | --------------------- | ------ | ----------------------------------------------------------------------------------------------------------- |
 | `SYNC_INTERVAL_HOURS` | `1`    | Intervalo do sync automático. `0` desliga (o botão "Sincronizar" continua)                                  |
 | `TRUST_PROXY_HOPS`    | `1`    | Quantos proxies há na frente da API, para ler o IP certo. `2` com a tela na Vercel repassando para o Render |
+| `PUBLIC_URL`          | vazio  | O endereço público, sem barra no fim. Liga o OAuth do MCP, para usar o Dindin nos conectores do Claude      |
 | `SENTRY_DSN`          | vazio  | Liga o reporte de erros ao Sentry                                                                           |
 | `LOG_LEVEL`           | `info` | `debug` mostra cada chamada à Pluggy (só método, rota e status)                                             |
 

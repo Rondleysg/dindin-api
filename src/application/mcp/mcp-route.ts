@@ -10,12 +10,14 @@ import { type IAuditRepository } from '@domain/audit/repository/i-audit-reposito
 import { type IDindinServices } from '@configurations/factory/open-finance-factory';
 import { requestContext } from '@application/controllers/request-context';
 import { createMcpRateLimit } from '@application/middlewares/rate-limit';
+import { oauthEndpoints } from '@application/controllers/oauth-controller';
 import { createDindinMcpServer } from './dindin-mcp-server';
 
 const BEARER = /^Bearer (\S+)$/;
 
 /**
- * `POST /mcp`: Streamable HTTP sem estado, com `Authorization: Bearer ddn_…`.
+ * `POST /mcp`: Streamable HTTP sem estado, com `Authorization: Bearer ddn_…`
+ * (a chave criada em configurações ou a que o OAuth entregou).
  * Cada requisição monta o servidor com as tools que a chave pode usar.
  */
 export function mountMcp(
@@ -24,12 +26,17 @@ export function mountMcp(
     readonly apiTokenService: ApiTokenService;
     readonly auditRepository: IAuditRepository;
     readonly services: IDindinServices;
+    /** Com o endereço público, o 401 aponta para o OAuth (RFC 9728). */
+    readonly publicUrl: string | null;
   },
 ): void {
+  const challenge = deps.publicUrl
+    ? `Bearer resource_metadata="${oauthEndpoints(deps.publicUrl).resourceMetadata}"`
+    : 'Bearer';
   const authenticate = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const raw = BEARER.exec(req.headers.authorization ?? '')?.[1];
     if (!raw) {
-      res.setHeader('WWW-Authenticate', 'Bearer');
+      res.setHeader('WWW-Authenticate', challenge);
       next(new UnauthorizedError('Use uma chave de acesso do Dindin'));
       return;
     }
@@ -37,7 +44,7 @@ export function mountMcp(
       res.locals.apiToken = await deps.apiTokenService.verify(raw);
       next();
     } catch (error) {
-      res.setHeader('WWW-Authenticate', 'Bearer');
+      res.setHeader('WWW-Authenticate', challenge);
       next(error);
     }
   };

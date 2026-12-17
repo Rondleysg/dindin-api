@@ -50,6 +50,20 @@ export const envSchema = z
      */
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),
 
+    /*
+     * O endereço público do Dindin, sem barra no fim (na Vercel, o da tela).
+     * Liga o OAuth do MCP, que conecta o Dindin aos conectores do Claude.
+     * Sem ele, o MCP aceita só as chaves criadas em configurações.
+     */
+    PUBLIC_URL: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z
+        .string()
+        .url()
+        .transform((value) => value.replace(/\/+$/, ''))
+        .optional(),
+    ),
+
     /* De quantas em quantas horas o job sincroniza as conexões. 0 desliga. */
     SYNC_INTERVAL_HOURS: z.coerce.number().min(0).max(24).default(1),
 
