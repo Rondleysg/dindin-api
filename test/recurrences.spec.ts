@@ -255,9 +255,12 @@ describe('assinaturas, receitas e o resumo do mês', () => {
       wealth: { axis: string; netCents: number };
       upcoming: { from: string; to: string; items: unknown[] };
       insights: { tone: string; text: string }[];
+      nextMonth: { month: string; incomeCents: number; freeCents: number } | null;
     };
 
     expect(dashboard.month).toBe(month);
+    expect(dashboard.nextMonth?.month).toBe(addMonthsToMonth(month, 1));
+    expect(dashboard.nextMonth?.incomeCents).toBeGreaterThanOrEqual(0);
     expect(dashboard.previous.month).toBe(addMonthsToMonth(month, -1));
     expect(dashboard.trend.map((t) => t.month)).toEqual(
       [-5, -4, -3, -2, -1, 0].map((n) => addMonthsToMonth(month, n)),
@@ -270,8 +273,9 @@ describe('assinaturas, receitas e o resumo do mês', () => {
     expect(Array.isArray(dashboard.insights)).toBe(true);
 
     const past = (await api.get('/api/dashboard').query({ month: addMonthsToMonth(month, -2) }))
-      .body as { pace: { today: number | null }; insights: unknown[] };
+      .body as { pace: { today: number | null }; insights: unknown[]; nextMonth: unknown };
     expect(past.pace.today).toBeNull();
+    expect(past.nextMonth).toBeNull();
     expect(past.insights).toEqual([]);
   });
 

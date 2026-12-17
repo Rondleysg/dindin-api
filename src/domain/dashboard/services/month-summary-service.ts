@@ -20,6 +20,7 @@ import { buildSpendingPace, type ISpendingPace } from './build-spending-pace';
 import { buildWealth, type IWealth } from './build-wealth';
 import { buildUpcoming, UPCOMING_DAYS, type IUpcoming } from './build-upcoming';
 import { buildInsights, type IInsight } from './build-insights';
+import { buildNextMonth, type INextMonth } from './build-next-month';
 import { owedBills } from './owed-bills';
 import { displayName } from './display-name';
 import { buildAvoidableCosts, type IAvoidableCosts } from './build-avoidable-costs';
@@ -60,6 +61,8 @@ export interface IDashboard extends IMonthSummary {
   readonly avoidableCosts: IAvoidableCosts;
   /** Agora: entradas sem classificação que voltam todo mês e parecem receita. */
   readonly incomeSuggestions: readonly IIncomeSuggestion[];
+  /** Só no mês corrente: quanto do mês que vem já está comprometido. */
+  readonly nextMonth: INextMonth | null;
 }
 
 export interface IMonthSummaryDeps {
@@ -83,6 +86,7 @@ export class MonthSummaryService {
     const target = month ?? monthOf(today);
     const thisMonth = monthOf(today);
     const lastUpcomingMonth = monthOf(addDays(today, UPCOMING_DAYS - 1));
+    const nextMonth = target === thisMonth ? addMonthsToMonth(thisMonth, 1) : null;
     const [
       movements,
       accounts,
@@ -96,6 +100,7 @@ export class MonthSummaryService {
       loanViews,
       recurrences,
       investments,
+      nextOccurrences,
     ] = await Promise.all([
       this.deps.movementRepository.listActive(),
       this.deps.accountRepository.listAll(),
@@ -113,6 +118,7 @@ export class MonthSummaryService {
       this.deps.loanService.list(),
       this.deps.recurrenceService.list(),
       this.deps.investmentRepository.listAll(),
+      nextMonth ? this.deps.recurrenceService.occurrencesIn(nextMonth) : Promise.resolve([]),
     ]);
 
     const cardBills = await Promise.all(
@@ -217,6 +223,18 @@ export class MonthSummaryService {
           }),
     );
     const previous = trend.at(-2)!;
+    const next = nextMonth
+      ? buildNextMonth(
+          buildMonthSummary({
+            ...base,
+            month: nextMonth,
+            bills: billsOf(nextMonth),
+            occurrences: nextOccurrences,
+            loansExpectedCents: expectedLoanInflow(loans, nextMonth),
+          }),
+          shares.entries,
+        )
+      : null;
 
     const pace = buildSpendingPace({
       month: target,
@@ -321,6 +339,7 @@ export class MonthSummaryService {
         recurrences,
         today,
       ),
+      nextMonth: next,
     };
   }
 }
