@@ -18,9 +18,6 @@ describe('buildWealth', () => {
         account({ id: 'usd', currencyCode: 'USD', reserves: [{ balanceCents: 999 }] }),
       ],
       movements: [],
-      cardsOwedCents: 0,
-      loansCents: 0,
-      peopleCents: 0,
       investmentsCents: 1_000,
     });
 
@@ -31,7 +28,7 @@ describe('buildWealth', () => {
     });
   });
 
-  it('soma as contas, o que há a receber, e tira o que se deve nos cartões', () => {
+  it('soma só as contas em reais e os investimentos', () => {
     const wealth = buildWealth({
       accounts: [
         account({ id: 'bank', balanceCents: 500_000 }),
@@ -44,19 +41,13 @@ describe('buildWealth', () => {
         { accountId: 'cash', amountCents: -2_500 },
         { accountId: 'bank', amountCents: -99_999 },
       ],
-      cardsOwedCents: 120_000,
-      loansCents: 30_000,
-      peopleCents: 5_000,
       investmentsCents: 70_000,
     });
 
     expect(wealth).toEqual({
       accountsCents: 507_500,
       investmentsCents: 70_000,
-      cardsOwedCents: 120_000,
-      loansCents: 30_000,
-      peopleCents: 5_000,
-      netCents: 507_500 + 70_000 + 30_000 + 5_000 - 120_000,
+      netCents: 507_500 + 70_000,
       axis: 'NOW',
     });
   });

@@ -303,9 +303,6 @@ export class MonthSummaryService {
       wealth: buildWealth({
         accounts,
         movements,
-        cardsOwedCents: openBills.reduce((total, b) => total + b.remainingCents, 0),
-        loansCents: activeLoans.reduce((total, l) => total + l.progress.remainingCents, 0),
-        peopleCents: outstandingCents,
         investmentsCents: investments
           .filter(countsInWealth)
           .reduce((total, i) => total + i.balanceCents, 0),
