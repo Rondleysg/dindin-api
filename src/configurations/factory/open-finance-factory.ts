@@ -45,6 +45,8 @@ import { AccountRepository } from '@infrastructure/database/repositories/account
 import { MovementRepository } from '@infrastructure/database/repositories/movement-repository';
 import { CategoryRepository } from '@infrastructure/database/repositories/category-repository';
 import { RuleRepository } from '@infrastructure/database/repositories/rule-repository';
+import { AssistantInsightRepository } from '@infrastructure/database/repositories/assistant-insight-repository';
+import { AssistantInsightService } from '@domain/assistant-insight/services/assistant-insight-service';
 import { InvestmentRepository } from '@infrastructure/database/repositories/investment-repository';
 import { BillRepository } from '@infrastructure/database/repositories/bill-repository';
 import { PluggyProvider } from '@infrastructure/open-finance/pluggy-provider';
@@ -86,6 +88,7 @@ export interface IDindinServices {
   readonly categoryService: CategoryService;
   readonly ruleService: RuleService;
   readonly investmentService: InvestmentService;
+  readonly assistantInsightService: AssistantInsightService;
 }
 
 /**
@@ -201,6 +204,9 @@ export function createOpenFinanceModule(deps: {
     connectionRepository,
     accountRepository,
   });
+  const assistantInsightService = new AssistantInsightService({
+    assistantInsightRepository: new AssistantInsightRepository(),
+  });
   const monthSummaryService = new MonthSummaryService({
     movementRepository,
     accountRepository,
@@ -210,6 +216,7 @@ export function createOpenFinanceModule(deps: {
     recurrenceService,
     loanService,
     investmentRepository,
+    assistantInsightService,
   });
 
   const controllers: readonly IController[] = [
@@ -282,6 +289,7 @@ export function createOpenFinanceModule(deps: {
       categoryService,
       ruleService,
       investmentService,
+      assistantInsightService,
     },
     syncAllConnectionsService: new SyncAllConnectionsService({
       connectionRepository,

@@ -42,7 +42,10 @@ const READ_TOOLS = [
 const ANNOTATE_TOOLS = [
   'classify_movement',
   'create_rule',
+  'dismiss_insight',
   'link_loan_repayment',
+  'list_insights',
+  'publish_insight',
   'set_category',
   'split_movement',
 ];
@@ -289,6 +292,64 @@ describe('chaves de acesso e MCP', () => {
         expect.objectContaining({
           type: 'MCP_ANNOTATION',
           detail: `Claude Code: classify_movement ${first.id}`,
+        }),
+      );
+      await client.close();
+    });
+
+    it('publica avisos numa fila, do mais recente ao mais antigo, e tira o que deixou de valer', async () => {
+      const { token } = await createToken(['annotate'], 'Claude');
+      const client = await connect(token);
+
+      const prompt = await client.getPrompt({ name: 'analisar_o_dia' });
+      expect(JSON.stringify(prompt.messages)).toContain('publish_insight');
+
+      const publish = async (tone: string, text: string) => {
+        const result = await client.callTool({
+          name: 'publish_insight',
+          arguments: { tone, text },
+        });
+        expect(result.isError).toBeFalsy();
+        return (result.structuredContent as { insight: { id: string } }).insight.id;
+      };
+      const older = await publish('ATTENTION', 'a assinatura do streaming subiu para R$ 59,90');
+      const newer = await publish('POSITIVE', 'o mercado caiu R$ 80,00 desde a troca de loja');
+
+      const dashboard = await request(app).get('/api/dashboard').set('Authorization', auth);
+      expect((dashboard.body as { assistantInsights: unknown[] }).assistantInsights).toEqual([
+        expect.objectContaining({
+          id: newer,
+          tone: 'POSITIVE',
+          text: 'o mercado caiu R$ 80,00 desde a troca de loja',
+          author: 'Claude',
+        }),
+        expect.objectContaining({ id: older, tone: 'ATTENTION' }),
+      ]);
+
+      const dismissed = await client.callTool({
+        name: 'dismiss_insight',
+        arguments: { insightId: older },
+      });
+      expect(dismissed.isError).toBeFalsy();
+      const listed = await client.callTool({ name: 'list_insights', arguments: {} });
+      expect(
+        (listed.structuredContent as { insights: { id: string }[] }).insights.map((i) => i.id),
+      ).toEqual([newer]);
+
+      // Validade no passado volta como erro da tool, sem gravar.
+      const invalid = await client.callTool({
+        name: 'publish_insight',
+        arguments: { tone: 'POSITIVE', text: 'ok', expiresOn: '2000-01-01' },
+      });
+      expect(invalid.isError).toBe(true);
+      expect(JSON.stringify(invalid.content)).toContain('A validade vai de');
+
+      const audit = await request(app).get('/api/audit').set('Authorization', auth);
+      const events = (audit.body as { events: { type: string; detail: string | null }[] }).events;
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: 'MCP_ANNOTATION',
+          detail: `Claude: dismiss_insight ${older}`,
         }),
       );
       await client.close();

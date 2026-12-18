@@ -27,6 +27,8 @@ import { buildAvoidableCosts, type IAvoidableCosts } from './build-avoidable-cos
 import { type IInvestmentRepository } from '@domain/investment/repository/i-investment-repository';
 import { countsInWealth } from '@domain/investment/entity/investment';
 import { type IIncomeSuggestion, suggestIncome } from '@domain/recurrence/services/suggest-income';
+import { type AssistantInsightService } from '@domain/assistant-insight/services/assistant-insight-service';
+import { type IAssistantInsightView } from '@domain/assistant-insight/entity/assistant-insight';
 
 /** Quantos meses a tendência mostra, contando o mês escolhido. */
 export const TREND_MONTHS = 6;
@@ -57,6 +59,11 @@ export interface IDashboard extends IMonthSummary {
   readonly wealth: IWealth;
   readonly upcoming: IUpcoming;
   readonly insights: readonly IInsight[];
+  /**
+   * Agora: a fila dos avisos que um assistente escreveu pelo MCP, do mais
+   * recente ao mais antigo. Não depende do mês escolhido.
+   */
+  readonly assistantInsights: readonly IAssistantInsightView[];
   /** O mês escolhido e os 12 meses até ele: juros, IOF, tarifas e apostas. */
   readonly avoidableCosts: IAvoidableCosts;
   /** Agora: entradas sem classificação que voltam todo mês e parecem receita. */
@@ -74,6 +81,7 @@ export interface IMonthSummaryDeps {
   readonly recurrenceService: RecurrenceService;
   readonly loanService: LoanService;
   readonly investmentRepository: IInvestmentRepository;
+  readonly assistantInsightService: AssistantInsightService;
   readonly today?: () => string;
 }
 
@@ -101,6 +109,7 @@ export class MonthSummaryService {
       recurrences,
       investments,
       nextOccurrences,
+      assistantInsights,
     ] = await Promise.all([
       this.deps.movementRepository.listActive(),
       this.deps.accountRepository.listAll(),
@@ -119,6 +128,7 @@ export class MonthSummaryService {
       this.deps.recurrenceService.list(),
       this.deps.investmentRepository.listAll(),
       nextMonth ? this.deps.recurrenceService.occurrencesIn(nextMonth) : Promise.resolve([]),
+      this.deps.assistantInsightService.queue(today),
     ]);
 
     const cardBills = await Promise.all(
@@ -325,6 +335,7 @@ export class MonthSummaryService {
         },
         avoidableCosts: avoidableCosts.items,
       }),
+      assistantInsights,
       avoidableCosts,
       incomeSuggestions: suggestIncome(
         movements.map((m, index) => ({

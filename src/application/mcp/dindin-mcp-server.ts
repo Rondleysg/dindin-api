@@ -5,6 +5,14 @@ import { AppError } from '@shared/errors';
 import { formatBrl } from '@shared/money/format-brl';
 import { CLASSIFICATIONS } from '@domain/classification/entity/annotation';
 import { RULE_FIELDS } from '@domain/classification/entity/rule';
+import {
+  ASSISTANT_INSIGHT_DEFAULT_DAYS,
+  ASSISTANT_INSIGHT_MAX_DAYS,
+  ASSISTANT_INSIGHT_QUEUE,
+  ASSISTANT_INSIGHTS_PER_DAY,
+  INSIGHT_TONES,
+  MAX_ASSISTANT_INSIGHT_TEXT,
+} from '@domain/assistant-insight/entity/assistant-insight';
 import { type IAnnotateInput } from '@domain/classification/services/annotate-movement-service';
 import { type IApiTokenIdentity } from '@domain/api-token/services/api-token-service';
 import { type IRequestContext } from '@domain/audit/entity/audit-event';
@@ -74,7 +82,7 @@ export function createDindinMcpServer(deps: IDindinMcpDeps): McpServer {
     {
       title: 'Resumo do mês',
       description:
-        'O resumo de um mês: receita, meu gasto, faturas, pessoas, empréstimos, sobra realizada e projetada, saldo do mês nas contas (o que entrou menos o que saiu, sem depender de classificação), categorias, ritmo de gasto, últimos 6 meses, patrimônio de agora, próximos 7 dias, custos evitáveis e frases de alerta. Sem `month`, o mês atual.',
+        'O resumo de um mês: receita, meu gasto, faturas, pessoas, empréstimos, sobra realizada e projetada, saldo do mês nas contas (o que entrou menos o que saiu, sem depender de classificação), categorias, ritmo de gasto, últimos 6 meses, patrimônio de agora, próximos 7 dias, custos evitáveis, frases de alerta calculadas pelo Dindin (`insights`) e a fila dos avisos escritos por assistentes com publish_insight (`assistantInsights`, do mais recente ao mais antigo). Sem `month`, o mês atual.',
       inputSchema: z.object({ month: month.optional() }),
       annotations: READ_ONLY,
     },
@@ -438,6 +446,92 @@ export function createDindinMcpServer(deps: IDindinMcpDeps): McpServer {
         );
         return ok('Dividido.', { split });
       }),
+  );
+
+  // ---------- avisos do início ----------
+
+  const recordInsight = (action: string): Promise<void> =>
+    deps.auditRepository.record(
+      'MCP_ANNOTATION',
+      deps.context,
+      new Date(),
+      `${identity.name}: ${action}`,
+    );
+
+  server.registerTool(
+    'list_insights',
+    {
+      title: 'Avisos na fila',
+      description: `Os avisos que assistentes deixaram na tela inicial e ainda valem, do mais recente ao mais antigo, com o id, o tom, quem escreveu, quando e até quando valem. O início mostra só os ${ASSISTANT_INSIGHT_QUEUE} mais recentes. Leia antes de publicar, para não repetir, e para tirar o que deixou de valer.`,
+      annotations: READ_ONLY,
+    },
+    () =>
+      guarded(async () => {
+        const insights = await services.assistantInsightService.list();
+        return ok(`${insights.length} avisos valendo.`, { insights });
+      }),
+  );
+
+  server.registerTool(
+    'publish_insight',
+    {
+      title: 'Publicar aviso no início',
+      description: `Põe um aviso no topo da fila da tela inicial do Dindin, marcado como seu. Use quando achar que algo merece a minha atenção: um gasto fora do normal, uma assinatura nova ou mais cara, uma fatura, uma tendência, uma boa notícia, um lembrete. Não espere uma análise agendada. Os avisos que o Dindin calcula sozinho ficam em \`insights\` de get_month_summary (ritmo de gasto, faturas vencendo ou vencidas, sobra projetada, custos evitáveis, empréstimos em atraso, entradas a classificar): não os repita. Leia list_insights antes, para não repetir os seus. Frase em português, começando em minúscula, sem ponto final, até ${MAX_ASSISTANT_INSIGHT_TEXT} letras, com valores no formato "R$ 1.234,56". \`tone\`: POSITIVE (boa notícia), ATTENTION (atenção) ou NEGATIVE (cuidado). \`expiresOn\` (AAAA-MM-DD) é o último dia na fila: sem ele, ${ASSISTANT_INSIGHT_DEFAULT_DAYS} dias contando hoje; no máximo ${ASSISTANT_INSIGHT_MAX_DAYS}. No máximo ${ASSISTANT_INSIGHTS_PER_DAY} avisos em 24 horas.`,
+      inputSchema: z.object({
+        tone: z.enum(INSIGHT_TONES),
+        text: z.string().trim().min(1).max(MAX_ASSISTANT_INSIGHT_TEXT),
+        expiresOn: civilDate.optional(),
+      }),
+      annotations: { ...ANNOTATES, idempotentHint: false },
+    },
+    ({ tone, text, expiresOn }) =>
+      guarded(async () => {
+        const insight = await services.assistantInsightService.publish({
+          author: identity.name,
+          tone,
+          text,
+          ...(expiresOn ? { expiresOn } : {}),
+        });
+        await recordInsight(`publish_insight ${insight.id}`);
+        return ok(`Aviso publicado; vale até ${insight.expiresOn}.`, { insight });
+      }),
+  );
+
+  server.registerTool(
+    'dismiss_insight',
+    {
+      title: 'Tirar aviso do início',
+      description:
+        'Tira um aviso da fila da tela inicial (o id vem de list_insights), quando ele deixou de valer: a fatura foi paga, o gasto se resolveu. Tirar de novo não faz nada.',
+      inputSchema: z.object({ insightId: objectId }),
+      annotations: ANNOTATES,
+    },
+    ({ insightId }) =>
+      guarded(async () => {
+        await services.assistantInsightService.dismiss(insightId);
+        await recordInsight(`dismiss_insight ${insightId}`);
+        return ok('Aviso tirado da fila.', { insightId });
+      }),
+  );
+
+  server.registerPrompt(
+    'analisar_o_dia',
+    {
+      title: 'Analisar o dia',
+      description:
+        'Lê o mês, tira da fila do início o que deixou de valer e publica o que as contas do Dindin não pegam.',
+    },
+    () => ({
+      messages: [
+        {
+          role: 'user',
+          content: {
+            type: 'text',
+            text: 'Analise meu mês no Dindin. Use get_month_summary e, se precisar de detalhe, search_movements, list_recurrences e get_avoidable_costs. Leia list_insights: tire com dismiss_insight os avisos que deixaram de valer. Depois procure o que nem as frases de `insights` nem os seus avisos já dizem: um estabelecimento ou categoria fora do normal, uma assinatura que mudou de preço ou apareceu, um gasto repetido, uma tendência dos últimos meses. Publique com publish_insight só o que valer a minha atenção, um aviso por achado, com a validade que fizer sentido. Se nada valer, não publique nada. Não classifique nem altere lançamentos.',
+          },
+        },
+      ],
+    }),
   );
 
   return server;
