@@ -302,7 +302,6 @@ export class MonthSummaryService {
       pace,
       wealth: buildWealth({
         accounts,
-        movements,
         investmentsCents: investments
           .filter(countsInWealth)
           .reduce((total, i) => total + i.balanceCents, 0),
